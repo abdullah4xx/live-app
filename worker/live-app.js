@@ -47,6 +47,8 @@ async function readState(env) {
   const feed = await fetch(`https://github.com/${repo}/commits/${branch}.atom`, {
     headers: { 'user-agent': 'live-app', 'cache-control': 'no-cache' },
   });
+  // No session branch yet is a normal state for a repo that has never run one.
+  if (feed.status === 404) return { status: 'idle' };
   if (!feed.ok) throw new Error(`atom ${feed.status}`);
   const xml = await feed.text();
   // The feed is cached for a minute and edge nodes disagree, so pick the newest
