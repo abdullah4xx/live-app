@@ -1,0 +1,14 @@
+{
+  "status": "starting",
+  "app_name": "F-Droid",
+  "app_package": "org.fdroid.fdroid",
+  "udid": "emulator-5554",
+  "started_at": "2026-12-22T18:34:11Z",
+  "heartbeat": "2026-12-22T18:34:11Z",
+  "expires_at": "2026-12-22T18:54:11Z",
+  "remaining_s": 1200,
+  "build": "9528631",
+  "tunnel": "",
+  "note": "",
+  "start_url": "https://github.com/abdullah4xx/live-app/actions/workflows/session.yml"
+}
