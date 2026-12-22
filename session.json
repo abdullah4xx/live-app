@@ -1,14 +1,14 @@
 {
-  "status": "starting",
+  "status": "live",
   "app_name": "Futurity",
   "app_package": "com.aistudio.futureme.kvqmxr",
   "udid": "emulator-5554",
   "started_at": "2026-12-22T19:03:54Z",
-  "heartbeat": "2026-12-22T19:03:54Z",
+  "heartbeat": "2026-12-22T19:06:05Z",
   "expires_at": "2026-12-22T19:28:54Z",
-  "remaining_s": 1500,
+  "remaining_s": 1369,
   "build": "6bf453a",
-  "tunnel": "",
+  "tunnel": "https://regulatory-evaluation-mutual-imagine.trycloudflare.com",
   "note": "",
   "start_url": "https://github.com/abdullah4xx/live-app/actions/workflows/session.yml"
 }
