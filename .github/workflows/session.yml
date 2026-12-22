@@ -34,6 +34,34 @@ on:
         description: Direct URL to a signed APK
         required: true
         default: https://github.com/abdullah4xx/GlassTodo/raw/live-apk/app.apk
+      test_apk_url:
+        description: Optional - direct URL to an instrumentation (androidTest) APK; blank means no test
+        required: false
+        default: ""
+      test_package:
+        description: Instrumentation package
+        required: false
+        default: ""
+      test_runner:
+        description: Instrumentation runner class
+        required: false
+        default: androidx.test.runner.AndroidJUnitRunner
+      test_class:
+        description: Test selector, e.g. com.example.Smoke#case
+        required: false
+        default: ""
+      test_login_file:
+        description: File name the test reads the login from, inside the app's own cache
+        required: false
+        default: ""
+      signup_url:
+        description: Optional - signup endpoint that creates the account the test uses
+        required: false
+        default: ""
+      invite_code:
+        description: Optional - single-use invite code for that signup
+        required: false
+        default: ""
 
 permissions:
   contents: write
@@ -51,6 +79,12 @@ jobs:
       LIVE_PACKAGE: ${{ inputs.app_package }}
       LIVE_LAUNCH: ${{ inputs.app_launcher }}
       LIVE_APK_URL: ${{ inputs.apk_url }}
+      TEST_APK_URL: ${{ inputs.test_apk_url }}
+      TEST_PACKAGE: ${{ inputs.test_package }}
+      TEST_RUNNER: ${{ inputs.test_runner }}
+      TEST_CLASS: ${{ inputs.test_class }}
+      TEST_LOGIN_FILE: ${{ inputs.test_login_file }}
+      LOGIN_JSON: ${{ runner.temp }}/live/login.json
     steps:
       - uses: actions/checkout@v4
 
@@ -83,6 +117,49 @@ jobs:
             echo "::error::that APK is not signed; refusing to run a session with it"
             exit 1
           }
+
+
+      # The test needs an account, and its password must never exist as a workflow
+      # input or in the log: it is made here, inside the run, and only the login file
+      # the test reads is written out. One attempt only, because an invite is single
+      # use and an ambiguous answer may already have spent it.
+      - name: Create a test account
+        if: inputs.signup_url != '' && inputs.invite_code != '' && inputs.test_apk_url != ''
+        env:
+          SIGNUP_URL: ${{ inputs.signup_url }}
+          INVITE_CODE: ${{ inputs.invite_code }}
+        run: |
+          set -euo pipefail
+          OUT="$RUNNER_TEMP/live"
+          mkdir -p "$OUT"
+          PW=$(openssl rand -base64 24 | tr -d '/+=' | cut -c1-28)
+          echo "::add-mask::$PW"
+          USER_NAME="live-$(date -u +%s)-$RANDOM"
+          BODY=$(jq -cn --arg u "$USER_NAME" --arg p "$PW" --arg c "$INVITE_CODE" \
+            '{username:$u,password:$p,inviteCode:$c}')
+          CODE=$(curl -sS -o "$OUT/signup.json" -w '%{http_code}' \
+            -X POST "$SIGNUP_URL" -H 'content-type: application/json' -d "$BODY" || echo 000)
+          echo "signup answered $CODE"
+          if [ "$CODE" != "201" ]; then
+            # The body can carry a live token, so only its error field is printed.
+            jq -r '(.error // .message // "no message") | tostring' "$OUT/signup.json" 2>/dev/null | head -c 200 || true
+            rm -f "$OUT/signup.json"
+            echo "::error::signup did not return 201; not retrying"
+            exit 1
+          fi
+          TOK=$(jq -r '.token // empty' "$OUT/signup.json")
+          if [ -z "$TOK" ]; then
+            rm -f "$OUT/signup.json"
+            echo "::error::the signup answer carried no token"
+            exit 1
+          fi
+          echo "::add-mask::$TOK"
+          printf '%s' "$TOK" > "$OUT/api-token"
+          chmod 600 "$OUT/api-token"
+          jq -cn --arg u "$USER_NAME" --arg p "$PW" '{username:$u,password:$p}' > "$OUT/login.json"
+          chmod 600 "$OUT/login.json"
+          rm -f "$OUT/signup.json"
+          echo "account created: $USER_NAME"
 
       # The streamer is cloned, installed and built inside the session. Caching the
       # finished tree saves about a minute of every start.
@@ -143,3 +220,26 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: bash scripts/live-session.sh --mark-ended
+
+      # The account was made for this run; if the API has a delete route for it, it
+      # goes now. If none answers, it is left and said so rather than guessed at.
+      - name: Delete the test account
+        if: always() && inputs.signup_url != '' && inputs.test_apk_url != ''
+        run: |
+          set -u
+          OUT="$RUNNER_TEMP/live"
+          if [ ! -s "$OUT/api-token" ]; then
+            echo "no test account to clean up"
+            exit 0
+          fi
+          TOK=$(cat "$OUT/api-token")
+          API=$(printf '%s' "${{ inputs.signup_url }}" | sed 's#/auth/signup/*$##')
+          for path in /auth/account /auth/me; do
+            CODE=$(curl -sS -o /dev/null -w '%{http_code}' -X DELETE "$API$path" \
+              -H "authorization: Bearer $TOK" || echo 000)
+            echo "DELETE $path answered $CODE"
+            case "$CODE" in
+              2*) echo "test account deleted"; rm -f "$OUT/api-token"; exit 0;;
+            esac
+          done
+          echo "no delete route answered; the test account is left in place"

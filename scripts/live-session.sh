@@ -293,6 +293,52 @@ done
 REMAINING=$(( deadline - $(date +%s) ))
 publish "$(state live)"
 
+# ---------------------------------------------------------------- smoke test
+# An optional instrumentation run inside this same emulator. The test APK is
+# installed, the login goes where the test looks for it (the app's own private
+# cache, written through run-as because nothing else on the device can write
+# there), and one test class is run. A skip is not a pass and is said as a skip.
+if [ -n "${TEST_APK_URL:-}" ]; then
+    say "test apk: downloading"
+    if ! curl -sSL --fail -o "$OUT/test.apk" "$(with_bust "$TEST_APK_URL")"; then
+        say "could not download the test apk"
+        NOTE="test apk: download failed"; publish "$(state live)"
+    elif ! adb install -r "$OUT/test.apk" >>"$OUT/test.log" 2>&1; then
+        say "could not install the test apk"
+        tail -5 "$OUT/test.log"
+        NOTE="test apk: install failed"; publish "$(state live)"
+    else
+        say "test apk installed"
+        if [ -n "${TEST_LOGIN_FILE:-}" ] && [ -s "${LOGIN_JSON:-}" ]; then
+            if adb shell -T "run-as $PKG sh -c 'umask 077; mkdir -p cache; cat > cache/$TEST_LOGIN_FILE'" < "$LOGIN_JSON"; then
+                say "login written into the app's private cache"
+            else
+                say "could not write the login into the app's cache; the test will skip"
+            fi
+        fi
+        if [ -n "${TEST_CLASS:-}" ] && [ -n "${TEST_PACKAGE:-}" ]; then
+            NOTE="running the smoke test"
+            publish "$(state live)"
+            say "running $TEST_CLASS"
+            adb shell am instrument -w -e class "$TEST_CLASS" \
+                "$TEST_PACKAGE/${TEST_RUNNER:-androidx.test.runner.AndroidJUnitRunner}" \
+                >"$OUT/instrument.log" 2>&1
+            sed 's/^/  | /' "$OUT/instrument.log" | tail -40
+            if grep -qiE 'assumption|skipped' "$OUT/instrument.log"; then
+                NOTE="smoke test SKIPPED - not a pass"
+            elif grep -qE '^OK \(1 test\)' "$OUT/instrument.log"; then
+                NOTE="smoke test passed: 1 test"
+            else
+                NOTE="smoke test FAILED"
+            fi
+            say "$NOTE"
+            publish "$(state live)"
+        else
+            say "no test selector given; the test apk was installed and not run"
+        fi
+    fi
+fi
+
 # ---------------------------------------------------------------- reinstall loop
 install_live_apk() { # the APK at the URL changed; fetch it and swap it in
     say "the APK at that URL changed, fetching it"
