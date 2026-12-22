@@ -1,14 +1,14 @@
 {
-  "status": "live",
+  "status": "ended",
   "app_name": "F-Droid",
   "app_package": "org.fdroid.fdroid",
   "udid": "emulator-5554",
   "started_at": "2026-12-22T18:42:31Z",
-  "heartbeat": "2026-12-22T19:00:18Z",
+  "heartbeat": "2026-12-22T19:00:32Z",
   "expires_at": "2026-12-22T19:00:31Z",
-  "remaining_s": 13,
+  "remaining_s": 0,
   "build": "6bf453a",
   "tunnel": "https://athletic-sending-workflow-availability.trycloudflare.com",
-  "note": "installed a new build 18:51:45Z, relaunch retried",
+  "note": "the session ended",
   "start_url": "https://github.com/abdullah4xx/live-app/actions/workflows/session.yml"
 }
