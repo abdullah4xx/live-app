@@ -37,42 +37,69 @@ function source(env) {
   return { repo, branch };
 }
 
-// raw.githubusercontent caches a branch file for minutes, which is useless for a
-// state file the runner rewrites every minute. So: read the branch's newest commit
-// from its public atom feed (fresh), then read session.json at that commit's sha,
-// which is a URL nobody has cached. Both steps are public, no token needed.
+// The state file is rewritten every minute, so it cannot be read through a URL that
+// caches for minutes. Two independent reads: the branch file at a URL nobody has
+// asked for before (nothing to go stale, no feed to rate-limit), then the branch's
+// newest commit from its public atom feed and the file at that commit's sha. If
+// both fail, serve the last state that read cleanly instead of an error page.
+let lastGood = { at: 0, value: null };
+
 async function readState(env) {
   const { repo, branch } = source(env);
   if (!repo) return { status: 'idle' };
-  const feed = await fetch(`https://github.com/${repo}/commits/${branch}.atom`, {
-    headers: { 'user-agent': 'live-app', 'cache-control': 'no-cache' },
-  });
-  // No session branch yet is a normal state for a repo that has never run one.
-  if (feed.status === 404) return { status: 'idle' };
-  if (!feed.ok) throw new Error(`atom ${feed.status}`);
-  const xml = await feed.text();
-  // The feed is cached for a minute and edge nodes disagree, so pick the newest
-  // entry by its own timestamp rather than trusting the first one in the document.
-  let newest = null;
-  for (const block of xml.split('<entry>').slice(1)) {
-    const sha = block.match(/Grit::Commit\/([0-9a-f]{40})/);
-    const when = block.match(/<updated>([^<]+)<\/updated>/);
-    if (!sha) continue;
-    const at = when ? Date.parse(when[1]) : 0;
-    if (!newest || at > newest.at) newest = { sha: sha[1], at };
+  let failure = null;
+
+  try {
+    const bust = `${Date.now()}-${Math.random().toString(36).slice(2)}`;
+    const res = await fetch(`https://raw.githubusercontent.com/${repo}/${branch}/session.json?cb=${bust}`, {
+      headers: { 'user-agent': 'live-app', 'cache-control': 'no-cache' },
+    });
+    if (res.ok) return await res.json();
+    if (res.status === 404) return { status: 'idle' };
+    failure = new Error(`raw ${res.status}`);
+  } catch (e) {
+    failure = e;
   }
-  if (!newest) return { status: 'idle' };
-  const res = await fetch(`https://raw.githubusercontent.com/${repo}/${newest.sha}/session.json`, {
-    headers: { 'user-agent': 'live-app', 'cache-control': 'no-cache' },
-  });
-  if (!res.ok) return { status: 'idle' };
-  return await res.json();
+
+  try {
+    const feed = await fetch(`https://github.com/${repo}/commits/${branch}.atom`, {
+      headers: { 'user-agent': 'live-app', 'cache-control': 'no-cache' },
+    });
+    // No session branch yet is a normal state for a repo that has never run one.
+    if (feed.status === 404) return { status: 'idle' };
+    if (!feed.ok) throw new Error(`atom ${feed.status}`);
+    const xml = await feed.text();
+    // The feed is cached for a minute and edge nodes disagree, so pick the newest
+    // entry by its own timestamp rather than trusting the first one in the document.
+    let newest = null;
+    for (const block of xml.split('<entry>').slice(1)) {
+      const sha = block.match(/Grit::Commit\/([0-9a-f]{40})/);
+      const when = block.match(/<updated>([^<]+)<\/updated>/);
+      if (!sha) continue;
+      const at = when ? Date.parse(when[1]) : 0;
+      if (!newest || at > newest.at) newest = { sha: sha[1], at };
+    }
+    if (!newest) return { status: 'idle' };
+    const res = await fetch(`https://raw.githubusercontent.com/${repo}/${newest.sha}/session.json`, {
+      headers: { 'user-agent': 'live-app', 'cache-control': 'no-cache' },
+    });
+    if (!res.ok) throw new Error(`raw ${res.status}`);
+    return await res.json();
+  } catch (e) {
+    throw failure || e;
+  }
 }
 
 async function state(env) {
   try {
-    return await readState(env);
+    const s = await readState(env);
+    lastGood = { at: Date.now(), value: s };
+    return s;
   } catch (e) {
+    const age = Date.now() - lastGood.at;
+    if (lastGood.value && age < 120000) {
+      return { ...lastGood.value, stale: Math.round(age / 1000) };
+    }
     return { status: 'unknown', error: String(e && e.message ? e.message : e) };
   }
 }
