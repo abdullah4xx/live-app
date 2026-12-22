@@ -1,14 +1,14 @@
 {
-  "status": "starting",
+  "status": "live",
   "app_name": "Futurity",
   "app_package": "com.futurity.app",
   "udid": "emulator-5554",
   "started_at": "2026-12-22T22:52:36Z",
-  "heartbeat": "2026-12-22T22:52:36Z",
+  "heartbeat": "2026-12-22T22:52:49Z",
   "expires_at": "2026-12-22T23:22:36Z",
-  "remaining_s": 1800,
+  "remaining_s": 1787,
   "build": "21304d0",
-  "tunnel": "",
+  "tunnel": "https://kings-emotions-flashers-dublin.trycloudflare.com",
   "note": "",
   "start_url": "https://github.com/abdullah4xx/live-app/actions/workflows/session.yml"
 }
