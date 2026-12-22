@@ -55,7 +55,8 @@ async function readState(env) {
       headers: { 'user-agent': 'live-app', 'cache-control': 'no-cache' },
     });
     if (res.ok) return await res.json();
-    if (res.status === 404) return { status: 'idle' };
+    // A 404 here is not proof the branch is empty: edge nodes disagree about a branch
+    // that was created minutes ago. Ask the commit feed before calling it idle.
     failure = new Error(`raw ${res.status}`);
   } catch (e) {
     failure = e;
@@ -83,6 +84,7 @@ async function readState(env) {
     const res = await fetch(`https://raw.githubusercontent.com/${repo}/${newest.sha}/session.json`, {
       headers: { 'user-agent': 'live-app', 'cache-control': 'no-cache' },
     });
+    if (res.status === 404) return { status: 'idle' };
     if (!res.ok) throw new Error(`raw ${res.status}`);
     return await res.json();
   } catch (e) {
