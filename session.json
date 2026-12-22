@@ -3,12 +3,12 @@
   "app_name": "Futurity",
   "app_package": "com.aistudio.futureme.kvqmxr",
   "udid": "emulator-5554",
-  "started_at": "2026-12-22T19:13:20Z",
-  "heartbeat": "2026-12-22T19:43:27Z",
-  "expires_at": "2026-12-22T19:43:20Z",
+  "started_at": "",
+  "heartbeat": "2026-12-22T19:43:30Z",
+  "expires_at": "2026-12-22T19:43:30Z",
   "remaining_s": 0,
-  "build": "fa7ec7a",
-  "tunnel": "https://definitely-language-managers-replies.trycloudflare.com",
-  "note": "the session ended",
+  "build": "",
+  "tunnel": "",
+  "note": "the run finished",
   "start_url": "https://github.com/abdullah4xx/live-app/actions/workflows/session.yml"
 }
