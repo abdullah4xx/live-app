@@ -37,73 +37,93 @@ function source(env) {
   return { repo, branch };
 }
 
-// The state file is rewritten every minute, so it cannot be read through a URL that
-// caches for minutes. Two independent reads: the branch file at a URL nobody has
-// asked for before (nothing to go stale, no feed to rate-limit), then the branch's
-// newest commit from its public atom feed and the file at that commit's sha. If
-// both fail, serve the last state that read cleanly instead of an error page.
+// The state file is rewritten every minute, so it cannot be read through the plain
+// branch URL: raw.githubusercontent serves a branch file from cache for minutes, and
+// that cache is what a page watching a boot would be stuck behind. So read the
+// branch's newest commit from its public atom feed (fresh, no token) and then the
+// file at that commit's sha, a URL nobody has cached. If GitHub throttles the feed,
+// fall back to the branch file and keep the last state that read cleanly.
 let lastGood = { at: 0, value: null };
+let memo = { at: 0, value: null };
+
+async function newestCommit(repo, branch) {
+  for (let attempt = 0; attempt < 2; attempt++) {
+    const feed = await fetch(`https://github.com/${repo}/commits/${branch}.atom`, {
+      headers: {
+        'user-agent': 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Safari/537.36',
+        'cache-control': 'no-cache',
+        accept: 'application/atom+xml,application/xml,text/xml',
+      },
+    });
+    // No session branch yet is a normal state for a repo that has never run one.
+    if (feed.status === 404) return { none: true };
+    if (feed.ok) {
+      const xml = await feed.text();
+      // The feed is cached for a minute and edge nodes disagree, so pick the newest
+      // entry by its own timestamp rather than trusting the first one in the document.
+      let newest = null;
+      for (const block of xml.split('<entry>').slice(1)) {
+        const sha = block.match(/Grit::Commit\/([0-9a-f]{40})/);
+        const when = block.match(/<updated>([^<]+)<\/updated>/);
+        if (!sha) continue;
+        const at = when ? Date.parse(when[1]) : 0;
+        if (!newest || at > newest.at) newest = { sha: sha[1], at };
+      }
+      return newest ? { sha: newest.sha } : { none: true };
+    }
+    if (attempt === 0) await new Promise((r) => setTimeout(r, 250));
+    else return { failed: `atom ${feed.status}` };
+  }
+  return { failed: 'atom' };
+}
 
 async function readState(env) {
   const { repo, branch } = source(env);
   if (!repo) return { status: 'idle' };
   let failure = null;
 
-  try {
-    const bust = `${Date.now()}-${Math.random().toString(36).slice(2)}`;
-    const res = await fetch(`https://raw.githubusercontent.com/${repo}/${branch}/session.json?cb=${bust}`, {
+  const head = await newestCommit(repo, branch);
+  if (head.none) return { status: 'idle' };
+  if (head.sha) {
+    const res = await fetch(`https://raw.githubusercontent.com/${repo}/${head.sha}/session.json`, {
       headers: { 'user-agent': 'live-app', 'cache-control': 'no-cache' },
     });
     if (res.ok) return await res.json();
-    // A 404 here is not proof the branch is empty: edge nodes disagree about a branch
-    // that was created minutes ago. Ask the commit feed before calling it idle.
+    if (res.status === 404) return { status: 'idle' };
     failure = new Error(`raw ${res.status}`);
-  } catch (e) {
-    failure = e;
+  } else {
+    failure = new Error(head.failed || 'feed');
   }
 
-  try {
-    const feed = await fetch(`https://github.com/${repo}/commits/${branch}.atom`, {
-      headers: { 'user-agent': 'live-app', 'cache-control': 'no-cache' },
-    });
-    // No session branch yet is a normal state for a repo that has never run one.
-    if (feed.status === 404) return { status: 'idle' };
-    if (!feed.ok) throw new Error(`atom ${feed.status}`);
-    const xml = await feed.text();
-    // The feed is cached for a minute and edge nodes disagree, so pick the newest
-    // entry by its own timestamp rather than trusting the first one in the document.
-    let newest = null;
-    for (const block of xml.split('<entry>').slice(1)) {
-      const sha = block.match(/Grit::Commit\/([0-9a-f]{40})/);
-      const when = block.match(/<updated>([^<]+)<\/updated>/);
-      if (!sha) continue;
-      const at = when ? Date.parse(when[1]) : 0;
-      if (!newest || at > newest.at) newest = { sha: sha[1], at };
-    }
-    if (!newest) return { status: 'idle' };
-    const res = await fetch(`https://raw.githubusercontent.com/${repo}/${newest.sha}/session.json`, {
-      headers: { 'user-agent': 'live-app', 'cache-control': 'no-cache' },
-    });
-    if (res.status === 404) return { status: 'idle' };
-    if (!res.ok) throw new Error(`raw ${res.status}`);
-    return await res.json();
-  } catch (e) {
-    throw failure || e;
+  // Feed unavailable: the branch file may be a few minutes old, but it is the only
+  // read left, and a few minutes of lag beats a page that says nothing is running.
+  const res = await fetch(`https://raw.githubusercontent.com/${repo}/${branch}/session.json?cb=${Date.now()}`, {
+    headers: { 'user-agent': 'live-app', 'cache-control': 'no-cache' },
+  });
+  if (res.ok) {
+    const s = await res.json();
+    return { ...s, lagging: true };
   }
+  if (res.status === 404) return { status: 'idle' };
+  throw failure || new Error(`raw ${res.status}`);
 }
 
 async function state(env) {
+  // One read per few seconds per isolate: the page polls faster than the state changes,
+  // and the feed is what GitHub throttles.
+  if (memo.value && Date.now() - memo.at < 4000) return memo.value;
+  let value;
   try {
-    const s = await readState(env);
-    lastGood = { at: Date.now(), value: s };
-    return s;
+    value = await readState(env);
+    lastGood = { at: Date.now(), value };
   } catch (e) {
     const age = Date.now() - lastGood.at;
-    if (lastGood.value && age < 120000) {
-      return { ...lastGood.value, stale: Math.round(age / 1000) };
-    }
-    return { status: 'unknown', error: String(e && e.message ? e.message : e) };
+    value = lastGood.value && age < 120000
+      ? { ...lastGood.value, stale: Math.round(age / 1000) }
+      : { status: 'unknown', error: String(e && e.message ? e.message : e) };
   }
+  memo = { at: Date.now(), value };
+  return value;
 }
 
 async function proxy(request, url, env) {
