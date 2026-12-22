@@ -215,6 +215,17 @@ jobs:
           emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none -no-snapshot
           script: bash scripts/live-session.sh
 
+      # The screen while the test ran, so the states it passes through are kept
+      # whether or not anyone was watching the stream at that second.
+      - name: Keep the test frames
+        if: always() && inputs.test_apk_url != ''
+        uses: actions/upload-artifact@v4
+        with:
+          name: live-test-frames
+          path: ${{ runner.temp }}/live/frames
+          if-no-files-found: ignore
+          retention-days: 3
+
       - name: Mark the session ended
         if: always()
         env:
