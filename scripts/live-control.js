@@ -95,6 +95,13 @@ function handleControl(req, res, url) {
     return true;
   }
 
+  // The reopen test: kill the app for real, then let the launcher start it again.
+  // am force-stop is the same thing Android does when a user swipes the app away.
+  if (url.pathname === '/ctl/stop' && PKG) {
+    adb(['shell', 'am', 'force-stop', PKG], (err) => json(res, err ? 500 : 200, { ok: !err, pkg: PKG }));
+    return true;
+  }
+
   if (url.pathname === '/ctl/launch' && PKG) {
     adb(['shell', 'monkey', '-p', PKG, '-c', 'android.intent.category.LAUNCHER', '1'], (err) =>
       json(res, err ? 500 : 200, { ok: !err }));
