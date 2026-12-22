@@ -1,0 +1,462 @@
+// Live App: the phone frame page, and nothing else.
+//
+// It shows whichever app a session is running. Nothing here names an app: the page
+// chrome says Live App, and the state it reads is generic (which app, which build,
+// when it started, when it ends). The one thing it must be told is where sessions
+// publish their state, which is a Worker variable, not a hardcoded repository:
+//   STATE_REPO   owner/name of the repository that publishes session.json
+//   STATE_BRANCH branch its session workflow writes that file to
+// A second app is another publisher of the same shape, not a rewrite.
+
+const START_HINT = 'the repository that publishes sessions';
+
+export default {
+  async fetch(request, env) {
+    const url = new URL(request.url);
+
+    if (url.pathname === '/state') {
+      return new Response(JSON.stringify(await state(env)), {
+        headers: { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' },
+      });
+    }
+
+    if (url.pathname === '/' || url.pathname === '/index.html') {
+      const startUrl = (env && env.START_URL) || '';
+      return new Response(PAGE.replace('__START_URL__', startUrl.replace(/"/g, '%22')), {
+        headers: { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store' },
+      });
+    }
+
+    return proxy(request, url, env);
+  },
+};
+
+function source(env) {
+  const repo = (env && env.STATE_REPO) || '';
+  const branch = (env && env.STATE_BRANCH) || 'live-session';
+  return { repo, branch };
+}
+
+// raw.githubusercontent caches a branch file for minutes, which is useless for a
+// state file the runner rewrites every minute. So: read the branch's newest commit
+// from its public atom feed (fresh), then read session.json at that commit's sha,
+// which is a URL nobody has cached. Both steps are public, no token needed.
+async function readState(env) {
+  const { repo, branch } = source(env);
+  if (!repo) return { status: 'idle' };
+  const feed = await fetch(`https://github.com/${repo}/commits/${branch}.atom`, {
+    headers: { 'user-agent': 'live-app', 'cache-control': 'no-cache' },
+  });
+  if (!feed.ok) throw new Error(`atom ${feed.status}`);
+  const xml = await feed.text();
+  // The feed is cached for a minute and edge nodes disagree, so pick the newest
+  // entry by its own timestamp rather than trusting the first one in the document.
+  let newest = null;
+  for (const block of xml.split('<entry>').slice(1)) {
+    const sha = block.match(/Grit::Commit\/([0-9a-f]{40})/);
+    const when = block.match(/<updated>([^<]+)<\/updated>/);
+    if (!sha) continue;
+    const at = when ? Date.parse(when[1]) : 0;
+    if (!newest || at > newest.at) newest = { sha: sha[1], at };
+  }
+  if (!newest) return { status: 'idle' };
+  const res = await fetch(`https://raw.githubusercontent.com/${repo}/${newest.sha}/session.json`, {
+    headers: { 'user-agent': 'live-app', 'cache-control': 'no-cache' },
+  });
+  if (!res.ok) return { status: 'idle' };
+  return await res.json();
+}
+
+async function state(env) {
+  try {
+    return await readState(env);
+  } catch (e) {
+    return { status: 'unknown', error: String(e && e.message ? e.message : e) };
+  }
+}
+
+async function proxy(request, url, env) {
+  const s = await state(env);
+  const live = s.status === 'live' && s.tunnel && s.tunnel.startsWith('https://');
+  if (!live) return new Response('no session is running', { status: 503 });
+
+  // The app's own HTML links its assets relatively, so the /live prefix has to come
+  // off every path it asks for, not only the document.
+  let path = url.pathname;
+  if (path === '/live' || path === '/live/') path = '/';
+  else if (path.startsWith('/live/')) path = path.slice(5);
+
+  const dest = s.tunnel.replace(/\/$/, '') + path + url.search;
+  const res = await fetch(new Request(dest, request));
+
+  const type = res.headers.get('content-type') || '';
+  if (type.includes('text/html')) {
+    const html = await res.text();
+    return new Response(html.replace('</head>', TUNNEL_HTML_FIX + '</head>'), {
+      status: res.status,
+      headers: { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store' },
+    });
+  }
+  // A websocket upgrade has to go back untouched.
+  if (res.status === 101 || res.webSocket) return res;
+  // Nothing here may be cached at the edge: a 404 from before the session started
+  // must not stick around once it is running.
+  const out = new Response(res.body, res);
+  out.headers.set('cache-control', 'no-store');
+  return out;
+}
+
+const TUNNEL_HTML_FIX =
+  '<style>.control-buttons-list,.control-wrapper{display:none!important}</style>';
+
+const PAGE = `<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#1a1a1b">
+<title>Live App</title>
+<style>
+  :root { color-scheme: dark; }
+  * { box-sizing: border-box; }
+  html, body { height: 100%; }
+  body {
+    margin: 0;
+    background: #1a1a1b;
+    color: #e9e9ea;
+    font: 14px/1.45 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 14px;
+    padding: 20px;
+    -webkit-font-smoothing: antialiased;
+  }
+  .phone {
+    width: min(92vw, 430px);
+    height: min(88vh, 900px);
+    border-radius: 40px;
+    background: #050506;
+    padding: 9px;
+    box-shadow: 0 34px 90px rgba(0,0,0,.62), 0 0 0 1px #343436 inset, 0 0 0 1px rgba(255,255,255,.04);
+    flex: none;
+  }
+  .screen {
+    position: relative;
+    width: 100%;
+    height: 100%;
+    border-radius: 32px;
+    overflow: hidden;
+    background: #000;
+  }
+  iframe { display: block; width: 100%; height: 100%; border: 0; background: #000; }
+  .idle {
+    position: absolute;
+    inset: 0;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 14px;
+    padding: 34px;
+    text-align: center;
+  }
+  .idle h1 { margin: 0; font-size: 16px; font-weight: 600; letter-spacing: .01em; }
+  .idle p { margin: 0; color: #8c8c90; font-size: 13px; max-width: 22ch; }
+  .dot { width: 8px; height: 8px; border-radius: 50%; background: #6a6a6e; }
+  .dot.live { background: #35c759; box-shadow: 0 0 0 4px rgba(53,199,89,.16); }
+  .dot.wait { background: #d9a441; animation: pulse 1.4s ease-in-out infinite; }
+  @keyframes pulse { 50% { opacity: .35; } }
+  a.start {
+    display: inline-block;
+    margin-top: 4px;
+    padding: 11px 20px;
+    border-radius: 999px;
+    background: #f2f2f3;
+    color: #101011;
+    font-weight: 600;
+    text-decoration: none;
+    font-size: 13px;
+  }
+  a.start:active { background: #d6d6d8; }
+  .caption {
+    display: flex;
+    align-items: center;
+    gap: 9px;
+    color: #8c8c90;
+    font-size: 12.5px;
+    letter-spacing: .01em;
+    min-height: 20px;
+  }
+  .caption a { color: #b9b9bd; }
+  .caption .sep { color: #4a4a4e; }
+
+  .stage { display: flex; align-items: center; gap: 22px; }
+  .rail { display: none; flex-direction: column; gap: 10px; }
+  .rail.on { display: flex; }
+  .rail button {
+    width: 44px; height: 44px; border-radius: 50%;
+    border: 1px solid #2f2f31; background: #232325; color: #d7d7da;
+    display: grid; place-items: center; cursor: pointer; padding: 0;
+    transition: background .12s ease, transform .08s ease;
+  }
+  .rail button:hover { background: #2c2c2f; color: #fff; }
+  .rail button:active { transform: scale(.94); }
+  .rail svg { width: 18px; height: 18px; stroke: currentColor; fill: none;
+    stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
+  .typing { display: none; align-items: center; gap: 8px; }
+  .typing.on { display: flex; }
+  .typing input {
+    width: min(70vw, 420px); padding: 10px 14px; border-radius: 999px;
+    border: 1px solid #34343a; background: #1f1f22; color: #eee; font-size: 13px;
+  }
+  @media (max-width: 720px) {
+    .stage { flex-direction: column; }
+    .rail { flex-direction: row; }
+  }
+  @media (max-width: 560px) {
+    body { padding: 0; gap: 0; justify-content: flex-start; }
+    .phone {
+      width: 100vw;
+      height: 100dvh;
+      border-radius: 0;
+      padding: 0;
+      box-shadow: none;
+    }
+    .screen { border-radius: 0; }
+    .caption {
+      position: fixed;
+      left: 0; right: 0; bottom: 0;
+      justify-content: center;
+      padding: 7px 10px calc(7px + env(safe-area-inset-bottom));
+      background: linear-gradient(to top, rgba(10,10,11,.92), rgba(10,10,11,0));
+      font-size: 11.5px;
+      pointer-events: none;
+    }
+    .caption a { pointer-events: auto; }
+  }
+</style>
+</head>
+<body>
+  <div class="stage">
+  <div class="phone">
+    <div class="screen" id="screen">
+      <div class="idle" id="idle">
+        <span class="dot" id="dot"></span>
+        <h1 id="title">Checking…</h1>
+        <p id="text"></p>
+        <a class="start" id="start" href="#" target="_blank" rel="noopener">Start a session</a>
+      </div>
+    </div>
+  </div>
+  <div class="rail" id="rail">
+    <button data-key="back" title="Back"><svg viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></svg></button>
+    <button data-key="home" title="Home"><svg viewBox="0 0 24 24"><path d="M4 11l8-7 8 7"/><path d="M6 10v9h12v-9"/></svg></button>
+    <button data-key="recents" title="Recent apps"><svg viewBox="0 0 24 24"><rect x="5" y="6" width="14" height="12" rx="2"/></svg></button>
+    <button data-key="rotate" title="Rotate"><svg viewBox="0 0 24 24"><path d="M4 12a8 8 0 1 1 2.6 5.9"/><path d="M4 19v-5h5"/></svg></button>
+    <button data-key="volumedown" title="Volume down"><svg viewBox="0 0 24 24"><path d="M4 9h4l5-4v14l-5-4H4z"/><path d="M17 9v6"/></svg></button>
+    <button data-key="volumeup" title="Volume up"><svg viewBox="0 0 24 24"><path d="M4 9h4l5-4v14l-5-4H4z"/><path d="M17 9v6"/><path d="M14.5 12h5"/></svg></button>
+    <button id="shot" title="Save a screenshot"><svg viewBox="0 0 24 24"><path d="M4 8h3l1.5-2h7L17 8h3v11H4z"/><circle cx="12" cy="13" r="3.2"/></svg></button>
+    <button id="kbd" title="Type into the phone"><svg viewBox="0 0 24 24"><rect x="3" y="7" width="18" height="11" rx="2"/><path d="M7 11h.01M11 11h.01M15 11h.01M7 14h10"/></svg></button>
+  </div>
+  </div>
+  <div class="typing" id="typing">
+    <input id="typingInput" type="text" placeholder="Type and press Enter" autocomplete="off">
+  </div>
+  <div class="caption" id="caption"></div>
+
+<script>
+(function () {
+  var screen = document.getElementById('screen');
+  var idle = document.getElementById('idle');
+  var dot = document.getElementById('dot');
+  var title = document.getElementById('title');
+  var text = document.getElementById('text');
+  var start = document.getElementById('start');
+  var caption = document.getElementById('caption');
+  var frame = null;
+  var frameSrc = '';
+  var startUrl = '__START_URL__' || null;
+
+
+  var rail = document.getElementById('rail');
+  var typing = document.getElementById('typing');
+  var typingInput = document.getElementById('typingInput');
+
+  function ctl(path, body) {
+    return fetch(path, {
+      method: 'POST',
+      headers: body ? { 'content-type': 'application/json' } : undefined,
+      body: body ? JSON.stringify(body) : undefined
+    });
+  }
+
+  rail.addEventListener('click', function (e) {
+    var btn = e.target.closest('button');
+    if (!btn) return;
+    var key = btn.getAttribute('data-key');
+    if (key) ctl('/ctl/key?name=' + encodeURIComponent(key)).catch(function () {});
+  });
+
+  document.getElementById('shot').addEventListener('click', function () {
+    fetch('/ctl/shot', { method: 'POST' })
+      .then(function (r) { if (!r.ok) throw new Error('shot'); return r.blob(); })
+      .then(function (blob) {
+        var a = document.createElement('a');
+        a.href = URL.createObjectURL(blob);
+        a.download = 'live-app-' + new Date().toISOString().replace(/[:.]/g, '-') + '.png';
+        a.click();
+        setTimeout(function () { URL.revokeObjectURL(a.href); }, 4000);
+      })
+      .catch(function () {});
+  });
+
+  document.getElementById('kbd').addEventListener('click', function () {
+    typing.classList.toggle('on');
+    if (typing.classList.contains('on')) typingInput.focus();
+  });
+
+  // Typing goes through the streamer's own panel inside the frame. Its text
+  // channel types straight into the app but silently drops anything outside
+  // ASCII, so Arabic (or anything else non-ASCII) rides the device clipboard
+  // and a paste key instead. adb's text input is the last resort, and it only
+  // ever takes ASCII.
+  function streamerPanel() {
+    try {
+      var d = frame && frame.contentDocument;
+      if (!d) return null;
+      var ta = d.querySelector('.more-box textarea.text-area');
+      if (!ta) return null;
+      var byName = {};
+      var btns = d.querySelectorAll('.more-box button');
+      for (var i = 0; i < btns.length; i++) byName[btns[i].textContent.trim()] = btns[i];
+      return { ta: ta, byName: byName };
+    } catch (e) { return null; }
+  }
+
+  function sendText(text) {
+    var panel = streamerPanel();
+    if (panel) {
+      if (!/[^\x20-\x7E]/.test(text) && panel.byName['Send as keys']) {
+        panel.ta.value = text;
+        panel.byName['Send as keys'].click();
+        return Promise.resolve();
+      }
+    }
+    return ctl('/ctl/text', { text: text });
+  }
+
+  typingInput.addEventListener('keydown', function (e) {
+    if (e.key !== 'Enter') return;
+    var text = typingInput.value;
+    if (!text) return;
+    sendText(text).then(function () { typingInput.value = ''; }).catch(function () {});
+  });
+
+  function showIdle(kind, heading, body, linkText) {
+    if (frame) { frame.remove(); frame = null; frameSrc = ''; }
+    idle.style.display = 'flex';
+    dot.className = 'dot' + (kind === 'live' ? ' live' : kind === 'wait' ? ' wait' : '');
+    title.textContent = heading;
+    text.textContent = body || '';
+    if (startUrl) {
+      start.style.display = '';
+      start.textContent = linkText;
+      start.href = startUrl;
+    } else {
+      start.style.display = 'none';
+    }
+  }
+
+  function streamUrl(s) {
+    var udid = s.udid || 'emulator-5554';
+    var wsHost = String(s.tunnel || '').replace(/^https:\\/\\//, '').replace(/\\/$/, '');
+    var ws = 'wss://' + wsHost + '/?action=proxy-adb&remote=tcp%3A8886&udid=' + udid;
+    var q = new URLSearchParams({
+      action: 'stream',
+      udid: udid,
+      player: 'webcodecs',
+      ws: ws,
+      fitToScreen: 'true'
+    });
+    return '/live/#!' + q.toString();
+  }
+
+  function showStream(src) {
+    idle.style.display = 'none';
+    if (frameSrc === src && frame) return;
+    if (frame) frame.remove();
+    frame = document.createElement('iframe');
+    frame.src = src;
+    frame.setAttribute('allow', 'fullscreen; clipboard-write');
+    frame.setAttribute('title', 'Live screen');
+    screen.appendChild(frame);
+    frameSrc = src;
+  }
+
+  function mins(seconds) {
+    if (!seconds || seconds <= 0) return '0 min left';
+    var m = Math.round(seconds / 60);
+    return m <= 1 ? 'less than a minute left' : m + ' min left';
+  }
+
+  function ageOf(iso) {
+    var t = Date.parse(iso);
+    if (isNaN(t)) return Infinity;
+    return (Date.now() - t) / 1000;
+  }
+
+  function render(s) {
+    var status = s.status || 'idle';
+    var fresh = ageOf(s.heartbeat) < 90;
+    if (s.start_url) startUrl = s.start_url;
+
+    if (status === 'live' && s.tunnel && fresh) {
+      rail.classList.add('on');
+      showStream(streamUrl(s));
+      caption.innerHTML = '<span class="dot live"></span><span>live</span>' +
+        (s.build ? '<span class="sep">·</span><span>build ' + s.build + '</span>' : '') +
+        '<span class="sep">·</span><span>' + mins(s.remaining_s) + '</span>' +
+        (startUrl ? '<span class="sep">·</span><a href="' + startUrl + '" target="_blank" rel="noopener">stop</a>' : '');
+      return;
+    }
+
+    if (status === 'starting' && fresh) {
+      rail.classList.remove('on');
+      typing.classList.remove('on');
+      showIdle('wait', 'Starting the emulator', 'It boots in about three minutes. This page follows it on its own.', 'Open the run');
+      caption.innerHTML = '<span class="dot wait"></span><span>starting…</span>';
+      return;
+    }
+
+    if (status === 'live' && !fresh) {
+      rail.classList.remove('on');
+      typing.classList.remove('on');
+      showIdle('', 'Nothing is running', 'The last session stopped without saying goodbye. Start a new one.', 'Start a session');
+      caption.innerHTML = '<span class="dot"></span><span>session ended</span>';
+      return;
+    }
+
+    rail.classList.remove('on');
+    typing.classList.remove('on');
+    showIdle('', 'Nothing is running', 'Start a session when you want to use the phone.', 'Start a session');
+    caption.innerHTML = '<span class="dot"></span><span>nothing running</span>';
+  }
+
+  function poll() {
+    fetch('/state?t=' + Date.now(), { cache: 'no-store' })
+      .then(function (r) { return r.json(); })
+      .then(render)
+      .catch(function () {
+        showIdle('', 'Nothing is running', 'Could not reach the session list. Try again in a moment.', 'Start a session');
+        caption.innerHTML = '<span class="dot"></span><span>unknown</span>';
+      });
+  }
+
+  poll();
+  setInterval(poll, 5000);
+})();
+</script>
+</body>
+</html>`;

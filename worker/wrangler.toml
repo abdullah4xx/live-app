@@ -1,0 +1,11 @@
+# Deployed by hand with `wrangler deploy` from this directory. The live Worker is
+# named live-app on the abdullah684u account and answers at
+# https://live-app.abdullah684u.workers.dev — keep that name or the saved URL dies.
+name = "live-app"
+main = "live-app.js"
+compatibility_date = "2025-09-01"
+
+[vars]
+STATE_REPO = "abdullah4xx/live-app"
+STATE_BRANCH = "live-session"
+START_URL = "https://github.com/abdullah4xx/live-app/actions/workflows/session.yml"

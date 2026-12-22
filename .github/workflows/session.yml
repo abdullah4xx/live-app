@@ -1,0 +1,145 @@
+name: Live session
+
+# Boots one Android emulator on demand, streams it to the Live App page, and keeps
+# it alive until the session time is up or the run is cancelled. Nothing runs
+# between sessions. Started by hand from the Actions tab, which is what the page's
+# start button opens.
+#
+# This workflow knows nothing about any particular app. Everything it needs to
+# install and launch one arrives as an input: where the APK is, what package it
+# installs as, what the launcher activity is called, and what to call it on the
+# page. The defaults below are only form defaults for the app this page was built
+# for; change them per run for anything else.
+
+on:
+  workflow_dispatch:
+    inputs:
+      minutes:
+        description: How long the session may run, in minutes (max 330)
+        required: false
+        default: "60"
+      app_name:
+        description: What the page calls this app
+        required: true
+        default: GlassTodo
+      app_package:
+        description: Package name the APK installs as
+        required: true
+        default: com.abdullah.glasstodo
+      app_launcher:
+        description: Launcher activity (pkg/.Activity); leave blank to let the device pick
+        required: false
+        default: com.abdullah.glasstodo/.IconGt
+      apk_url:
+        description: Direct URL to a signed APK
+        required: true
+        default: https://github.com/abdullah4xx/GlassTodo/raw/live-apk/app.apk
+
+permissions:
+  contents: write
+
+concurrency:
+  group: live-session
+  cancel-in-progress: false
+
+jobs:
+  session:
+    runs-on: ubuntu-latest
+    timeout-minutes: 350
+    env:
+      LIVE_APP_NAME: ${{ inputs.app_name }}
+      LIVE_PACKAGE: ${{ inputs.app_package }}
+      LIVE_LAUNCH: ${{ inputs.app_launcher }}
+      LIVE_APK_URL: ${{ inputs.apk_url }}
+    steps:
+      - uses: actions/checkout@v4
+
+      # One download, cache-busted so a branch URL cannot hand back an edge-cached
+      # copy of the previous build.
+      - name: Take the APK
+        run: |
+          set -euo pipefail
+          OUT="$RUNNER_TEMP/live"
+          mkdir -p "$OUT"
+          SEP='?'
+          case "$LIVE_APK_URL" in *\?*) SEP='&';; esac
+          curl -sSL --fail -o "$OUT/app.apk" "${LIVE_APK_URL}${SEP}cb=$(date +%s)"
+          if [ ! -s "$OUT/app.apk" ]; then
+            echo "::error::nothing came back from $LIVE_APK_URL"
+            exit 1
+          fi
+          ls -l "$OUT/app.apk"
+
+      # It has to be signed, and signed by the same key the session will keep
+      # requiring on every reinstall. Which key is the APK's own business: the
+      # session records whatever this first APK carries and refuses anything else.
+      - name: Check the APK is signed
+        run: |
+          set -euo pipefail
+          APK="$RUNNER_TEMP/live/app.apk"
+          APKSIGNER=$(command -v apksigner || find "${ANDROID_HOME:-/usr/local/lib/android/sdk}" -name apksigner -type f 2>/dev/null | head -n 1)
+          "$APKSIGNER" verify --print-certs "$APK" | tee "$RUNNER_TEMP/live/certs.txt"
+          grep -qi 'SHA-256 digest' "$RUNNER_TEMP/live/certs.txt" || {
+            echo "::error::that APK is not signed; refusing to run a session with it"
+            exit 1
+          }
+
+      # The streamer is cloned, installed and built inside the session. Caching the
+      # finished tree saves about a minute of every start.
+      - name: Cache the screen streamer
+        uses: actions/cache@v4
+        with:
+          path: ${{ runner.temp }}/live/ws-scrcpy
+          key: ws-scrcpy-v2
+
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+
+      # Cloudflare's quick tunnel takes a minute or two before its hostname resolves,
+      # so it is opened before the emulator boots and that wait overlaps the boot.
+      # Nothing is listening on 8000 yet; cloudflared retries until it is.
+      - name: Open the tunnel early
+        run: |
+          set -euo pipefail
+          OUT="$RUNNER_TEMP/live"
+          mkdir -p "$OUT"
+          curl -sSL -o "$OUT/cloudflared" \
+            https://github.com/cloudflare/cloudflared/releases/latest/download/cloudflared-linux-amd64
+          chmod +x "$OUT/cloudflared"
+          nohup "$OUT/cloudflared" tunnel --url http://127.0.0.1:8000 --no-autoupdate \
+            > "$OUT/tunnel.log" 2>&1 &
+          for _ in $(seq 1 90); do
+            URL=$(grep -oE 'https://[a-z0-9-]+\.trycloudflare\.com' "$OUT/tunnel.log" | head -n 1 || true)
+            if [ -n "$URL" ]; then
+              echo "$URL" > "$OUT/tunnel.url"
+              echo "tunnel hostname: $URL"
+              break
+            fi
+            sleep 1
+          done
+          test -s "$OUT/tunnel.url"
+
+      # Plain AOSP at API 35: no Google APIs image, nothing bundled that the app
+      # does not need.
+      - name: Run the live session
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          SESSION_MINUTES: ${{ inputs.minutes }}
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 35
+          arch: x86_64
+          profile: pixel_6
+          target: default
+          disable-animations: true
+          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none -no-snapshot
+          script: bash scripts/live-session.sh
+
+      - name: Mark the session ended
+        if: always()
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: bash scripts/live-session.sh --mark-ended
