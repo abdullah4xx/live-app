@@ -123,7 +123,7 @@ jobs:
       # the test reads is written out. One attempt only, because an invite is single
       # use and an ambiguous answer may already have spent it.
       - name: Create a test account
-        if: inputs.signup_url != '' && inputs.invite_code != '' && inputs.test_apk_url != ''
+        if: inputs.signup_url != '' && inputs.invite_code != ''
         env:
           SIGNUP_URL: ${{ inputs.signup_url }}
           INVITE_CODE: ${{ inputs.invite_code }}
@@ -215,16 +215,28 @@ jobs:
           emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none -no-snapshot
           script: bash scripts/live-session.sh
 
-      # The screen while the test ran, so the states it passes through are kept
-      # whether or not anyone was watching the stream at that second.
-      - name: Keep the test frames
-        if: always() && inputs.test_apk_url != ''
+      # Every distinct screen the session showed, one frame each, kept whether or
+      # not anyone was watching the stream when it happened.
+      - name: Keep the screen frames
+        if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: live-test-frames
+          name: live-screens
           path: ${{ runner.temp }}/live/frames
           if-no-files-found: ignore
           retention-days: 3
+
+      # Only when a session creates an account: the login the run made, so the same
+      # account can be typed into the app by hand in that session. It is an artifact,
+      # not a log, and it lives for one day.
+      - name: Keep the session login
+        if: always() && inputs.signup_url != '' && inputs.invite_code != ''
+        uses: actions/upload-artifact@v4
+        with:
+          name: live-session-login
+          path: ${{ runner.temp }}/live/login.json
+          if-no-files-found: ignore
+          retention-days: 1
 
       - name: Mark the session ended
         if: always()
@@ -235,7 +247,7 @@ jobs:
       # The account was made for this run; if the API has a delete route for it, it
       # goes now. If none answers, it is left and said so rather than guessed at.
       - name: Delete the test account
-        if: always() && inputs.signup_url != '' && inputs.test_apk_url != ''
+        if: always() && inputs.signup_url != '' && inputs.invite_code != ''
         run: |
           set -u
           OUT="$RUNNER_TEMP/live"

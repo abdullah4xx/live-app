@@ -293,6 +293,30 @@ done
 REMAINING=$(( deadline - $(date +%s) ))
 publish "$(state live)"
 
+# ---------------------------------------------------------------- screen capture
+# Every screen the session shows, kept once: a frame is written only when the screen
+# actually changes, so the folder holds one picture per distinct screen instead of a
+# hundred identical ones. That is what makes a still of each screen possible without
+# anyone having to catch the moment live.
+mkdir -p "$OUT/frames"
+rm -f "$OUT/frames.stop"
+( last=""
+  n=0
+  while [ ! -f "$OUT/frames.stop" ]; do
+      if adb exec-out screencap -p > "$OUT/.cur.png" 2>/dev/null && [ -s "$OUT/.cur.png" ]; then
+          h=$(md5sum "$OUT/.cur.png" 2>/dev/null | cut -d' ' -f1)
+          if [ -n "$h" ] && [ "$h" != "$last" ]; then
+              last=$h
+              n=$((n+1))
+              cp "$OUT/.cur.png" "$OUT/frames/s$(printf %03d "$n")-$(date -u +%H%M%S).png"
+          fi
+      fi
+      sleep 1
+  done
+  rm -f "$OUT/.cur.png" ) &
+CAPTURE_PID=$!
+say "keeping a frame each time the screen changes"
+
 # ---------------------------------------------------------------- smoke test
 # An optional instrumentation run inside this same emulator. The test APK is
 # installed, the login goes where the test looks for it (the app's own private
@@ -323,17 +347,9 @@ if [ -n "${TEST_APK_URL:-}" ]; then
             # The states the test passes through last seconds, so the session
             # photographs the screen itself while the test runs rather than
             # leaving it to whoever happens to be watching the stream.
-            mkdir -p "$OUT/frames"
-            ( for i in $(seq 1 240); do
-                  adb exec-out screencap -p > "$OUT/frames/f$(printf %03d "$i").png" 2>/dev/null || true
-                  sleep 1
-              done ) &
-            FRAMES_PID=$!
             adb shell am instrument -w -e class "$TEST_CLASS" \
                 "$TEST_PACKAGE/${TEST_RUNNER:-androidx.test.runner.AndroidJUnitRunner}" \
                 >"$OUT/instrument.log" 2>&1
-            kill "$FRAMES_PID" 2>/dev/null || true
-            say "frames kept: $(ls "$OUT/frames" 2>/dev/null | wc -l)"
             sed 's/^/  | /' "$OUT/instrument.log" | tail -40
             if grep -qiE 'assumption|skipped' "$OUT/instrument.log"; then
                 NOTE="smoke test SKIPPED - not a pass"
@@ -414,6 +430,9 @@ while :; do
     sleep 12
 done
 
+touch "$OUT/frames.stop"
+sleep 2
+say "frames kept: $(ls "$OUT/frames" 2>/dev/null | wc -l)"
 NOTE="the session ended"
 REMAINING=0
 publish "$(state ended)"
