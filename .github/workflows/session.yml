@@ -84,7 +84,6 @@ jobs:
       TEST_RUNNER: ${{ inputs.test_runner }}
       TEST_CLASS: ${{ inputs.test_class }}
       TEST_LOGIN_FILE: ${{ inputs.test_login_file }}
-      LOGIN_JSON: ${{ runner.temp }}/live/login.json
     steps:
       - uses: actions/checkout@v4
 
@@ -205,6 +204,7 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           SESSION_MINUTES: ${{ inputs.minutes }}
+          LOGIN_JSON: ${{ runner.temp }}/live/login.json
         uses: reactivecircus/android-emulator-runner@v2
         with:
           api-level: 35
