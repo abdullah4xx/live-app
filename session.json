@@ -1,14 +1,14 @@
 {
-  "status": "starting",
+  "status": "live",
   "app_name": "Futurity",
   "app_package": "com.futurity.app",
   "udid": "emulator-5554",
   "started_at": "2026-12-22T22:38:46Z",
-  "heartbeat": "2026-12-22T22:38:46Z",
+  "heartbeat": "2026-12-22T22:39:05Z",
   "expires_at": "2026-12-22T23:08:46Z",
-  "remaining_s": 1800,
+  "remaining_s": 1781,
   "build": "21304d0",
-  "tunnel": "",
+  "tunnel": "https://individually-hunt-ones-suggesting.trycloudflare.com",
   "note": "",
   "start_url": "https://github.com/abdullah4xx/live-app/actions/workflows/session.yml"
 }
