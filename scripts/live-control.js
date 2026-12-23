@@ -9,6 +9,7 @@ const http = require('http');
 const net = require('net');
 const { execFile } = require('child_process');
 const fs = require('fs');
+const crypto = require('crypto');
 
 const PORT = Number(process.env.LIVE_PORT || 8000);
 const UPSTREAM = Number(process.env.STREAM_PORT || 8001);
@@ -143,6 +144,35 @@ function handleControl(req, res, url) {
       if (err) return json(res, 500, { ok: false, error: 'dumpsys failed' });
       const line = String(out).split('\n').find((l) => l.includes('versionName')) || '';
       json(res, 200, { ok: !!line, pkg: PKG, versionName: line.split('=').pop().trim() });
+    });
+    return true;
+  }
+
+  // Swap the build under test without a new session: fetch the APK, check its
+  // SHA-256 if one is given, install it, and hand back what adb actually said.
+  if (url.pathname === '/ctl/install') {
+    const src = url.searchParams.get('url') || '';
+    const want = (url.searchParams.get('sha256') || '').toLowerCase();
+    if (!src) return json(res, 400, { ok: false, error: 'no url' }), true;
+    const target = '/tmp/over-the-top.apk';
+    execFile('sh', ['-c', 'curl -sSL --max-time 180 -o ' + target + ' ' + JSON.stringify(src)], (dlErr) => {
+      if (dlErr) return json(res, 500, { ok: false, error: 'download failed' });
+      const got = crypto.createHash('sha256').update(fs.readFileSync(target)).digest('hex');
+      if (want && got !== want) {
+        return json(res, 400, { ok: false, error: 'sha256 mismatch', want, got });
+      }
+      execFile('adb', ['install', '-r', '-d', target], { encoding: 'utf8' }, (err, stdout, stderr) => {
+        const said = String(stdout || '') + String(stderr || '');
+        adb(['shell', 'dumpsys', 'package', PKG], (e2, out2) => {
+          const line = e2 ? '' : (String(out2).split('\n').find((l) => l.includes('versionName')) || '');
+          json(res, 200, {
+            ok: said.includes('Success'),
+            said: said.trim().split('\n').slice(-3).join(' | '),
+            sha256: got,
+            versionName: line.split('=').pop().trim(),
+          });
+        });
+      });
     });
     return true;
   }
