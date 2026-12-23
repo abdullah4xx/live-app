@@ -1,14 +1,14 @@
 {
-  "status": "starting",
+  "status": "live",
   "app_name": "Futurity",
   "app_package": "com.futurity.app",
   "udid": "emulator-5554",
   "started_at": "2026-12-23T11:37:04Z",
-  "heartbeat": "2026-12-23T11:37:04Z",
+  "heartbeat": "2026-12-23T11:37:13Z",
   "expires_at": "2026-12-23T12:37:04Z",
-  "remaining_s": 3600,
+  "remaining_s": 3591,
   "build": "bfe47df",
-  "tunnel": "",
+  "tunnel": "https://blackjack-heads-shaved-bonds.trycloudflare.com",
   "note": "",
   "start_url": "https://github.com/abdullah4xx/live-app/actions/workflows/session.yml"
 }
