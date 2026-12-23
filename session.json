@@ -1,14 +1,14 @@
 {
-  "status": "starting",
+  "status": "live",
   "app_name": "Futurity",
   "app_package": "com.futurity.app",
   "udid": "emulator-5554",
   "started_at": "2026-12-23T11:26:49Z",
-  "heartbeat": "2026-12-23T11:26:49Z",
+  "heartbeat": "2026-12-23T11:26:58Z",
   "expires_at": "2026-12-23T12:26:49Z",
-  "remaining_s": 3600,
+  "remaining_s": 3591,
   "build": "5f8a8a8",
-  "tunnel": "",
+  "tunnel": "https://mere-posters-structure-tokyo.trycloudflare.com",
   "note": "",
   "start_url": "https://github.com/abdullah4xx/live-app/actions/workflows/session.yml"
 }
