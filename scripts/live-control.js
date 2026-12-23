@@ -136,6 +136,17 @@ function handleControl(req, res, url) {
     return true;
   }
 
+  // What actually landed on the device. An install that failed silently leaves the
+  // old build running, and a screenshot cannot tell the two apart.
+  if (url.pathname === '/ctl/version') {
+    adb(['shell', 'dumpsys', 'package', PKG], (err, out) => {
+      if (err) return json(res, 500, { ok: false, error: 'dumpsys failed' });
+      const line = String(out).split('\n').find((l) => l.includes('versionName')) || '';
+      json(res, 200, { ok: !!line, pkg: PKG, versionName: line.split('=').pop().trim() });
+    });
+    return true;
+  }
+
   // The reopen test: kill the app for real, then let the launcher start it again.
   // am force-stop is the same thing Android does when a user swipes the app away.
   if (url.pathname === '/ctl/stop' && PKG) {
