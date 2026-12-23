@@ -1,14 +1,14 @@
 {
-  "status": "starting",
+  "status": "live",
   "app_name": "Futurity",
   "app_package": "com.futurity.app",
   "udid": "emulator-5554",
   "started_at": "2026-12-23T00:11:13Z",
-  "heartbeat": "2026-12-23T00:11:13Z",
+  "heartbeat": "2026-12-23T00:11:22Z",
   "expires_at": "2026-12-23T00:56:13Z",
-  "remaining_s": 2700,
+  "remaining_s": 2691,
   "build": "da0670b",
-  "tunnel": "",
+  "tunnel": "https://parenting-silicon-future-arch.trycloudflare.com",
   "note": "",
   "start_url": "https://github.com/abdullah4xx/live-app/actions/workflows/session.yml"
 }
