@@ -1,14 +1,14 @@
 {
-  "status": "ended",
+  "status": "starting",
   "app_name": "Futurity",
   "app_package": "com.futurity.app",
   "udid": "emulator-5554",
-  "started_at": "",
-  "heartbeat": "2026-12-23T01:40:16Z",
-  "expires_at": "2026-12-23T01:40:16Z",
-  "remaining_s": 0,
-  "build": "",
+  "started_at": "2026-12-23T01:46:50Z",
+  "heartbeat": "2026-12-23T01:46:50Z",
+  "expires_at": "2026-12-23T02:16:50Z",
+  "remaining_s": 1800,
+  "build": "5f8a8a8",
   "tunnel": "",
-  "note": "the run finished",
+  "note": "",
   "start_url": "https://github.com/abdullah4xx/live-app/actions/workflows/session.yml"
 }
