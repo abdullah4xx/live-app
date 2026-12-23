@@ -161,7 +161,12 @@ say "device booted"
 
 APK="$OUT/app.apk"
 say "installing the APK from $APK_URL"
-adb install -r -d "$APK" || say "install of the first APK failed"
+# The result has to be kept: a rejected install (a signer mismatch, most often)
+# leaves the old build running and every frame afterwards is of the old build.
+adb install -r -d "$APK" >"$OUT/install.log" 2>&1 || true
+say "install said: $(tail -n 1 "$OUT/install.log")"
+INSTALLED_VERSION=$(adb shell dumpsys package "$PKG" 2>/dev/null | grep -m1 versionName | tr -d '\r' | cut -d= -f2)
+say "version on the device after install: ${INSTALLED_VERSION:-unknown}"
 SESSION_SIGNER=$(signer_of "$APK")
 if [ -n "$SESSION_SIGNER" ]; then
     say "this session will only accept APKs signed by $SESSION_SIGNER"
@@ -240,7 +245,7 @@ WS_SCRCPY_CONFIG="$OUT/ws-scrcpy/config.yaml" node dist/index.js >"$OUT/streamer
 STREAMER_PID=$!
 cd "$OUT"
 # The control rail's buttons land here: real adb, then passed through to the stream.
-LIVE_PKG="$PKG" LIVE_IME="$DEFAULT_IME" LIVE_PORT=8000 STREAM_PORT=8001 node scripts-control.js >"$OUT/control.log" 2>&1 &
+LIVE_PKG="$PKG" LIVE_IME="$DEFAULT_IME" LIVE_LOG_DIR="$OUT" LIVE_PORT=8000 STREAM_PORT=8001 node scripts-control.js >"$OUT/control.log" 2>&1 &
 CONTROL_PID=$!
 say "streamer pid $STREAMER_PID, control pid $CONTROL_PID"
 
@@ -381,7 +386,7 @@ install_live_apk() { # the APK at the URL changed; fetch it and swap it in
         publish "$(state live)"
         return 1
     fi
-    if adb install -r -d "$OUT/live.apk"; then
+    if adb install -r -d "$OUT/live.apk" >"$OUT/install.log" 2>&1; then
         # A fresh install makes the launcher come forward while the app is being
         # optimised, and a single am start often loses that race on a software-GPU
         # emulator. Start it until its process is actually alive.
