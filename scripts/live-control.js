@@ -8,12 +8,14 @@
 const http = require('http');
 const net = require('net');
 const { execFile } = require('child_process');
+const fs = require('fs');
 
 const PORT = Number(process.env.LIVE_PORT || 8000);
 const UPSTREAM = Number(process.env.STREAM_PORT || 8001);
 const PKG = process.env.LIVE_PKG || '';
 const DEFAULT_IME = process.env.LIVE_IME || '';
 const HELPER_IME = 'com.android.adbkeyboard/.AdbIME';
+const LOGFILE = process.env.LIVE_LOG || '/tmp/live-logcat.txt';
 
 const KEYS = {
   back: 'KEYCODE_BACK',
@@ -95,6 +97,45 @@ function handleControl(req, res, url) {
     return true;
   }
 
+  // A log on the runner's disk, started before anything goes wrong. The file
+  // outlives adb: when the device stops answering, the last lines are still on
+  // the box and can be pulled off it instead of guessed at.
+  if (url.pathname === '/ctl/log/start') {
+    execFile('sh', ['-c', 'command -v adb >/dev/null || { echo "no adb on this runner" >' + LOGFILE + '; exit 9; }; adb logcat -c; nohup adb logcat -v threadtime >' + LOGFILE + ' 2>&1 &'], (err) => {
+      if (err) return json(res, 500, { ok: false, error: 'could not start logcat', file: LOGFILE });
+      // Only say ok when bytes are actually arriving: an empty file is the failure worth catching here.
+      setTimeout(() => {
+        fs.stat(LOGFILE, (e, st) => json(res, e ? 500 : 200, { ok: !e && st.size > 0, file: LOGFILE, bytes: e ? 0 : st.size }));
+      }, 1200);
+    });
+    return true;
+  }
+
+  if (url.pathname === '/ctl/log') {
+    const want = Math.min(Number(url.searchParams.get('lines') || 300), 4000);
+    fs.readFile(LOGFILE, 'utf8', (err, data) => {
+      if (err) return json(res, 404, { ok: false, error: 'no log file yet' });
+      const all = data.replace(/\n$/, '').split('\n');
+      res.writeHead(200, { 'content-type': 'text/plain; charset=utf-8', 'cache-control': 'no-store' });
+      res.end(all.slice(Math.max(0, all.length - want)).join('\n'));
+    });
+    return true;
+  }
+
+  if (url.pathname === '/ctl/file') {
+    // Any file this user can read, for pulling a log or a trace off the box.
+    const path = url.searchParams.get('path') || '';
+    const want = Math.min(Number(url.searchParams.get('lines') || 400), 4000);
+    if (!path) return json(res, 400, { ok: false, error: 'no path' }), true;
+    fs.readFile(path, 'utf8', (err, data) => {
+      if (err) return json(res, 500, { ok: false, error: String(err.code || err) });
+      const all = data.replace(/\n$/, '').split('\n');
+      res.writeHead(200, { 'content-type': 'text/plain; charset=utf-8', 'cache-control': 'no-store' });
+      res.end(all.slice(Math.max(0, all.length - want)).join('\n'));
+    });
+    return true;
+  }
+
   // The reopen test: kill the app for real, then let the launcher start it again.
   // am force-stop is the same thing Android does when a user swipes the app away.
   if (url.pathname === '/ctl/stop' && PKG) {
@@ -148,4 +189,3 @@ server.on('upgrade', (req, socket, head) => {
 server.listen(PORT, '127.0.0.1', () => {
   console.log(`live control on ${PORT}, streaming upstream on ${UPSTREAM}`);
 });
-
