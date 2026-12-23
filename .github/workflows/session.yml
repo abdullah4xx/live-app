@@ -212,7 +212,7 @@ jobs:
           profile: pixel_6
           target: default
           disable-animations: true
-          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none -no-snapshot
+          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none -no-snapshot -cores 4 -memory 4096
           script: bash scripts/live-session.sh
 
       # Every distinct screen the session showed, one frame each, kept whether or
