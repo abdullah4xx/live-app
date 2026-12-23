@@ -1,14 +1,14 @@
 {
-  "status": "starting",
+  "status": "live",
   "app_name": "Futurity",
   "app_package": "com.futurity.app",
   "udid": "emulator-5554",
   "started_at": "2026-12-23T02:08:45Z",
-  "heartbeat": "2026-12-23T02:08:45Z",
+  "heartbeat": "2026-12-23T02:08:56Z",
   "expires_at": "2026-12-23T03:08:45Z",
-  "remaining_s": 3600,
+  "remaining_s": 3589,
   "build": "5f8a8a8",
-  "tunnel": "",
+  "tunnel": "https://cyber-implement-wednesday-grass.trycloudflare.com",
   "note": "",
   "start_url": "https://github.com/abdullah4xx/live-app/actions/workflows/session.yml"
 }
