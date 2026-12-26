@@ -245,7 +245,7 @@ WS_SCRCPY_CONFIG="$OUT/ws-scrcpy/config.yaml" node dist/index.js >"$OUT/streamer
 STREAMER_PID=$!
 cd "$OUT"
 # The control rail's buttons land here: real adb, then passed through to the stream.
-LIVE_PKG="$PKG" LIVE_IME="$DEFAULT_IME" LIVE_LOG_DIR="$OUT" LIVE_PORT=8000 STREAM_PORT=8001 node scripts-control.js >"$OUT/control.log" 2>&1 &
+LIVE_PKG="$PKG" LIVE_IME="$DEFAULT_IME" LIVE_LOG_DIR="$OUT" LIVE_PORT=8000 STREAM_PORT=8001 LIVE_KEY="${LIVE_KEY:-}" node scripts-control.js >"$OUT/control.log" 2>&1 &
 CONTROL_PID=$!
 say "streamer pid $STREAMER_PID, control pid $CONTROL_PID"
 
