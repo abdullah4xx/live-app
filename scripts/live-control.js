@@ -18,6 +18,23 @@ const DEFAULT_IME = process.env.LIVE_IME || '';
 const HELPER_IME = 'com.android.adbkeyboard/.AdbIME';
 const LOGFILE = process.env.LIVE_LOG || '/tmp/live-logcat.txt';
 
+// The tunnel is a public address in front of a device with adb on it, so every
+// request has to carry the key the worker injects. Without LIVE_KEY there is
+// nothing to check against, and the session refuses to start rather than run open.
+const LIVE_KEY = process.env.LIVE_KEY || '';
+if (LIVE_KEY.length < 16) {
+  console.error('LIVE_KEY is required: refusing to start a session without it');
+  process.exit(1);
+}
+
+function authorised(req) {
+  const given = String(req.headers['x-live-key'] || '');
+  if (given.length !== LIVE_KEY.length) return false;
+  let diff = 0;
+  for (let i = 0; i < given.length; i++) diff |= given.charCodeAt(i) ^ LIVE_KEY.charCodeAt(i);
+  return diff === 0;
+}
+
 const KEYS = {
   back: 'KEYCODE_BACK',
   home: 'KEYCODE_HOME',
@@ -123,20 +140,6 @@ function handleControl(req, res, url) {
     return true;
   }
 
-  if (url.pathname === '/ctl/file') {
-    // Any file this user can read, for pulling a log or a trace off the box.
-    const path = url.searchParams.get('path') || '';
-    const want = Math.min(Number(url.searchParams.get('lines') || 400), 4000);
-    if (!path) return json(res, 400, { ok: false, error: 'no path' }), true;
-    fs.readFile(path, 'utf8', (err, data) => {
-      if (err) return json(res, 500, { ok: false, error: String(err.code || err) });
-      const all = data.replace(/\n$/, '').split('\n');
-      res.writeHead(200, { 'content-type': 'text/plain; charset=utf-8', 'cache-control': 'no-store' });
-      res.end(all.slice(Math.max(0, all.length - want)).join('\n'));
-    });
-    return true;
-  }
-
   // What actually landed on the device. An install that failed silently leaves the
   // old build running, and a screenshot cannot tell the two apart.
   if (url.pathname === '/ctl/version') {
@@ -195,6 +198,7 @@ function handleControl(req, res, url) {
 
 const server = http.createServer((req, res) => {
   const url = new URL(req.url, 'http://localhost');
+  if (!authorised(req)) return json(res, 401, { ok: false, error: 'locked' });
   if (url.pathname.startsWith('/ctl/')) {
     if (handleControl(req, res, url)) return;
     return json(res, 404, { ok: false, error: 'unknown control' });
@@ -215,6 +219,7 @@ const server = http.createServer((req, res) => {
 });
 
 server.on('upgrade', (req, socket, head) => {
+  if (!authorised(req)) return socket.destroy();
   const up = net.connect(UPSTREAM, '127.0.0.1', () => {
     const headers = Object.entries(req.headers)
       .map(([k, v]) => `${k}: ${v}`)
