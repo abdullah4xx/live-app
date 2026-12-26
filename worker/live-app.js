@@ -10,26 +10,142 @@
 
 const START_HINT = 'the repository that publishes sessions';
 
+// A session is a whole machine behind a public tunnel: a screen, a keyboard,
+// an adb shell. Nothing here answers without LIVE_KEY. The key arrives once, in
+// the query string or the unlock form, and stays in an HttpOnly cookie from then
+// on. Every proxied request carries it on to the tunnel as x-live-key, so the
+// tunnel itself refuses anything that did not come through this worker.
+const COOKIE = 'live_key';
+const COOKIE_MAX_AGE = 30 * 24 * 60 * 60;
+
 export default {
   async fetch(request, env) {
     const url = new URL(request.url);
-
-    if (url.pathname === '/state') {
-      return new Response(JSON.stringify(await state(env)), {
-        headers: { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' },
+    const key = keyOf(env);
+    if (!key) {
+      return new Response('LIVE_KEY is not set on this worker', {
+        status: 503,
+        headers: { 'cache-control': 'no-store' },
       });
     }
 
     if (url.pathname === '/' || url.pathname === '/index.html') {
+      if (request.method === 'POST') {
+        const form = await request.formData().catch(() => null);
+        const given = form ? String(form.get('key') || '') : '';
+        if (!same(given, key)) return unlock();
+        return new Response(null, {
+          status: 303,
+          headers: { location: '/', 'set-cookie': cookieHeader(key, COOKIE_MAX_AGE), 'cache-control': 'no-store' },
+        });
+      }
+      if (!allowed(request, url, key)) return unlock();
+      // A key that arrived in the query string moves into the cookie and out of
+      // the address bar, so it stops travelling in URLs and browser history.
+      if (url.searchParams.has('key')) {
+        return new Response(null, {
+          status: 303,
+          headers: { location: '/', 'set-cookie': cookieHeader(key, COOKIE_MAX_AGE), 'cache-control': 'no-store' },
+        });
+      }
       const startUrl = (env && env.START_URL) || '';
       return new Response(PAGE.replace('__START_URL__', startUrl.replace(/"/g, '%22')), {
         headers: { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store' },
       });
     }
 
-    return proxy(request, url, env);
+    if (url.pathname === '/lock') {
+      return new Response(null, {
+        status: 303,
+        headers: { location: '/', 'set-cookie': cookieHeader('', 0), 'cache-control': 'no-store' },
+      });
+    }
+
+    if (!allowed(request, url, key)) {
+      return new Response(JSON.stringify({ error: 'locked' }), {
+        status: 401,
+        headers: { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' },
+      });
+    }
+
+    if (url.pathname === '/state') {
+      // The tunnel address is the way into the machine. It stays inside the
+      // worker and never reaches a browser.
+      const { tunnel, ...rest } = await state(env);
+      return new Response(JSON.stringify(rest), {
+        headers: { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' },
+      });
+    }
+
+    return proxy(request, url, env, key);
   },
 };
+
+function keyOf(env) {
+  const key = env && env.LIVE_KEY;
+  return typeof key === 'string' && key.length >= 16 ? key : '';
+}
+
+function same(a, b) {
+  if (typeof a !== 'string' || typeof b !== 'string' || a.length !== b.length) return false;
+  let diff = 0;
+  for (let i = 0; i < a.length; i++) diff |= a.charCodeAt(i) ^ b.charCodeAt(i);
+  return diff === 0;
+}
+
+function cookieHeader(value, maxAge) {
+  return `${COOKIE}=${value}; Path=/; Secure; HttpOnly; SameSite=Strict; Max-Age=${maxAge}`;
+}
+
+function allowed(request, url, key) {
+  if (same(url.searchParams.get('key') || '', key)) return true;
+  const cookie = (request.headers.get('cookie') || '')
+    .split(/;\s*/)
+    .find((part) => part.startsWith(COOKIE + '='));
+  if (cookie && same(cookie.slice(COOKIE.length + 1), key)) return true;
+  return same(request.headers.get('x-live-key') || '', key);
+}
+
+function unlock() {
+  return new Response(UNLOCK, {
+    status: 401,
+    headers: {
+      'content-type': 'text/html; charset=utf-8',
+      'cache-control': 'no-store',
+      'referrer-policy': 'no-referrer',
+      'x-frame-options': 'DENY',
+      'x-content-type-options': 'nosniff',
+      'content-security-policy': "default-src 'none'; style-src 'unsafe-inline'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'",
+    },
+  });
+}
+
+const UNLOCK = `<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex">
+<title>Live App</title>
+<style>
+  :root { color-scheme: dark; }
+  body { margin: 0; min-height: 100vh; display: grid; place-items: center; background: #1a1a1b; color: #e9e9ea; font: 14px/1.45 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; }
+  form { display: grid; gap: 12px; width: min(86vw, 320px); }
+  h1 { margin: 0 0 4px; font-size: 16px; font-weight: 600; }
+  p { margin: 0; color: #8c8c90; font-size: 12.5px; }
+  input { padding: 12px 14px; border-radius: 10px; border: 1px solid #34343a; background: #1f1f22; color: #eee; font-size: 14px; }
+  button { padding: 12px 14px; border-radius: 10px; border: 0; background: #f2f2f3; color: #101011; font-weight: 600; font-size: 14px; cursor: pointer; }
+</style>
+</head>
+<body>
+<form method="post" action="/">
+  <h1>Live App</h1>
+  <p>Enter the control key to open the session.</p>
+  <input type="password" name="key" autocomplete="current-password" autofocus required>
+  <button type="submit">Open</button>
+</form>
+</body>
+</html>`;
 
 function source(env) {
   const repo = (env && env.STATE_REPO) || '';
@@ -126,7 +242,7 @@ async function state(env) {
   return value;
 }
 
-async function proxy(request, url, env) {
+async function proxy(request, url, env, key) {
   const s = await state(env);
   const live = s.status === 'live' && s.tunnel && s.tunnel.startsWith('https://');
   if (!live) return new Response('no session is running', { status: 503 });
@@ -138,7 +254,11 @@ async function proxy(request, url, env) {
   else if (path.startsWith('/live/')) path = path.slice(5);
 
   const dest = s.tunnel.replace(/\/$/, '') + path + url.search;
-  const res = await fetch(new Request(dest, request));
+  // The control layer behind the tunnel checks this header, so a request that
+  // reaches the tunnel directly, without coming through here, is refused.
+  const proxied = new Request(dest, request);
+  proxied.headers.set('x-live-key', key);
+  const res = await fetch(proxied);
 
   const type = res.headers.get('content-type') || '';
   if (type.includes('text/html')) {
