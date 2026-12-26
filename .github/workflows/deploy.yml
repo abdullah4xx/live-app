@@ -1,0 +1,50 @@
+name: Deploy worker
+
+# Run this from the Actions tab after a change to the worker lands on main. It is
+# not on push on purpose: this repository also carries the session workflow, and a
+# deploy should be a decision rather than a side effect of a commit.
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: deploy-live-app
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    env:
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      CLOUDFLARE_ACCOUNT_ID: f4fec89e511e1d487bee4cf537d70d52
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: The files parse
+        run: |
+          set -euo pipefail
+          node --check worker/live-app.js
+          node --check scripts/live-control.js
+
+      - name: The gate holds
+        run: node scripts/test-gate.mjs
+
+      - name: Put the control key on the worker
+        working-directory: worker
+        env:
+          LIVE_KEY: ${{ secrets.LIVE_KEY }}
+        run: |
+          set -euo pipefail
+          if [ -z "$LIVE_KEY" ]; then echo "LIVE_KEY is empty"; exit 1; fi
+          printf '%s' "$LIVE_KEY" | npx --yes wrangler@4 secret put LIVE_KEY --name live-app
+
+      - name: Deploy
+        working-directory: worker
+        run: npx --yes wrangler@4 deploy
