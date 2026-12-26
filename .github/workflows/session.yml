@@ -205,6 +205,7 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           SESSION_MINUTES: ${{ inputs.minutes }}
           LOGIN_JSON: ${{ runner.temp }}/live/login.json
+          LIVE_KEY: ${{ secrets.LIVE_KEY }}
         uses: reactivecircus/android-emulator-runner@v2
         with:
           api-level: 35
