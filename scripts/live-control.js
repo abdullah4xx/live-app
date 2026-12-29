@@ -14,6 +14,23 @@ const crypto = require('crypto');
 const PORT = Number(process.env.LIVE_PORT || 8000);
 const UPSTREAM = Number(process.env.STREAM_PORT || 8001);
 const PKG = process.env.LIVE_PKG || '';
+
+// A session can have more than one device up: the phone it started with and a
+// tablet booted when the page asks for one. Every adb call below goes to whichever
+// device is showing, which is what the session publishes in its device file.
+const DEVICE_FILE = process.env.LIVE_DEVICE_FILE || '/tmp/live/device.json';
+const DEVICE_REQUEST = process.env.LIVE_DEVICE_REQUEST || '/tmp/live/device.request';
+const FALLBACK_UDID = process.env.LIVE_UDID || 'emulator-5554';
+
+function currentUdid() {
+  try {
+    const s = JSON.parse(fs.readFileSync(DEVICE_FILE, 'utf8'));
+    if (s && typeof s.udid === 'string' && s.udid) return s.udid;
+  } catch (e) {
+    // No state file yet: the session has not started publishing.
+  }
+  return FALLBACK_UDID;
+}
 const DEFAULT_IME = process.env.LIVE_IME || '';
 const HELPER_IME = 'com.android.adbkeyboard/.AdbIME';
 const LOGFILE = process.env.LIVE_LOG || '/tmp/live-logcat.txt';
@@ -45,7 +62,7 @@ const KEYS = {
 };
 
 function adb(args, cb) {
-  execFile('adb', args, { maxBuffer: 32 * 1024 * 1024, encoding: 'buffer' }, cb);
+  execFile('adb', ['-s', currentUdid()].concat(args), { maxBuffer: 32 * 1024 * 1024, encoding: 'buffer' }, cb);
 }
 
 function json(res, code, body) {
@@ -57,6 +74,28 @@ let rotation = 0;
 
 function handleControl(req, res, url) {
   const name = url.searchParams.get('name') || '';
+
+  // The page's device switch. It only records what was asked for: the session
+  // itself boots the tablet and moves the stream when it is actually ready, so a
+  // tap here never leaves the page pointing at a device that is not up.
+  if (url.pathname === '/ctl/device') {
+    let body = '';
+    req.on('data', (c) => (body += c));
+    req.on('end', () => {
+      let want = '';
+      try { want = String(JSON.parse(body || '{}').device || ''); } catch (e) { want = ''; }
+      if (want !== 'phone' && want !== 'tablet') {
+        return json(res, 400, { ok: false, error: 'unknown device' });
+      }
+      try {
+        fs.writeFileSync(DEVICE_REQUEST, want);
+      } catch (e) {
+        return json(res, 500, { ok: false, error: 'cannot ask the session for that device' });
+      }
+      json(res, 200, { ok: true, device: want, showing: currentUdid() });
+    });
+    return true;
+  }
 
   if (url.pathname === '/ctl/shot') {
     adb(['exec-out', 'screencap', '-p'], (err, out) => {
@@ -154,6 +193,8 @@ function handleControl(req, res, url) {
   // Swap the build under test without a new session: fetch the APK, check its
   // SHA-256 if one is given, install it, and hand back what adb actually said.
   if (url.pathname === '/ctl/install') {
+    // The build goes onto whichever device is showing; switching devices installs
+    // it there too, so a swap never shows an older build.
     const src = url.searchParams.get('url') || '';
     const want = (url.searchParams.get('sha256') || '').toLowerCase();
     if (!src) return json(res, 400, { ok: false, error: 'no url' }), true;
