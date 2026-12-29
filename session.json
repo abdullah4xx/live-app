@@ -10,14 +10,14 @@
   },
   "devices": {
     "phone": "ready",
-    "tablet": "starting"
+    "tablet": "ready"
   },
   "started_at": "2026-12-29T12:02:39Z",
-  "heartbeat": "2026-12-29T12:10:15Z",
+  "heartbeat": "2026-12-29T12:10:20Z",
   "expires_at": "2026-12-29T13:02:39Z",
-  "remaining_s": 3144,
+  "remaining_s": 3209,
   "build": "e8fa1ab",
   "tunnel": "https://brad-referenced-caught-parents.trycloudflare.com",
-  "note": "booting the tablet",
+  "note": "the tablet is ready",
   "start_url": "https://github.com/abdullah4xx/live-app/actions/workflows/session.yml"
 }
