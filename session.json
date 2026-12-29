@@ -10,14 +10,14 @@
   },
   "devices": {
     "phone": "ready",
-    "tablet": "off"
+    "tablet": "starting"
   },
   "started_at": "2026-12-29T11:40:22Z",
-  "heartbeat": "2026-12-29T11:45:54Z",
+  "heartbeat": "2026-12-29T11:46:32Z",
   "expires_at": "2026-12-29T12:40:22Z",
   "remaining_s": 3268,
   "build": "88d42b5",
   "tunnel": "https://theft-acids-theories-beatles.trycloudflare.com",
-  "note": "",
+  "note": "booting the tablet",
   "start_url": "https://github.com/abdullah4xx/live-app/actions/workflows/session.yml"
 }
