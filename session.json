@@ -13,9 +13,9 @@
     "tablet": "off"
   },
   "started_at": "2026-12-29T12:02:39Z",
-  "heartbeat": "2026-12-29T12:08:08Z",
+  "heartbeat": "2026-12-29T12:09:11Z",
   "expires_at": "2026-12-29T13:02:39Z",
-  "remaining_s": 3272,
+  "remaining_s": 3209,
   "build": "e8fa1ab",
   "tunnel": "https://brad-referenced-caught-parents.trycloudflare.com",
   "note": "",
