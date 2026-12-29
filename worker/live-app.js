@@ -69,10 +69,11 @@ export default {
     }
 
     if (url.pathname === '/state') {
-      // The tunnel address is the way into the machine. It stays inside the
-      // worker and never reaches a browser.
-      const { tunnel, ...rest } = await state(env);
-      return new Response(JSON.stringify(rest), {
+      // The page builds the stream address from the tunnel's host, so the host has
+      // to reach it. Nothing here answers without LIVE_KEY, so the address only
+      // ever reaches a browser that already opened the page.
+      const s = await state(env);
+      return new Response(JSON.stringify(s), {
         headers: { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' },
       });
     }
