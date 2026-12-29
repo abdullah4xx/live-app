@@ -13,9 +13,9 @@
     "tablet": "ready"
   },
   "started_at": "2026-12-29T11:51:44Z",
-  "heartbeat": "2026-12-29T11:58:48Z",
+  "heartbeat": "2026-12-29T11:59:28Z",
   "expires_at": "2026-12-29T12:51:44Z",
-  "remaining_s": 3202,
+  "remaining_s": 3137,
   "build": "d2a9279",
   "tunnel": "https://comparison-dreams-openings-sean.trycloudflare.com",
   "note": "now showing the tablet",
