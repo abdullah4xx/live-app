@@ -13,9 +13,9 @@
     "tablet": "ready"
   },
   "started_at": "2026-12-29T12:22:01Z",
-  "heartbeat": "2026-12-29T12:30:58Z",
+  "heartbeat": "2026-12-29T12:31:00Z",
   "expires_at": "2026-12-29T13:22:01Z",
-  "remaining_s": 3136,
+  "remaining_s": 3063,
   "build": "3dc62cc",
   "tunnel": "https://teachers-concerning-inbox-harvard.trycloudflare.com",
   "note": "now showing the tablet",
