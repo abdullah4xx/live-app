@@ -74,8 +74,9 @@ write_device_state() { # one file both the page and the control server read
     jq -n --arg current "$CUR_DEVICE" --arg udid "$CUR_UDID" \
         --argjson w "${SCREEN_W:-1080}" --argjson h "${SCREEN_H:-2400}" \
         --arg tablet "$TABLET_STATE" --arg tablet_udid "$TABLET_UDID" \
+        --arg wanted "${WANTED:-phone}" \
         '{current: $current, udid: $udid, screen: {width: $w, height: $h},
-          tablet: $tablet, tablet_udid: $tablet_udid}' \
+          tablet: $tablet, tablet_udid: $tablet_udid, wanted: $wanted}' \
         > "$DEVICE_FILE.tmp" 2>/dev/null && mv "$DEVICE_FILE.tmp" "$DEVICE_FILE"
 }
 
@@ -408,6 +409,18 @@ boot_tablet() {
     NOTE="the tablet is ready"
     publish "$(state live)"
     say "tablet: ready to show"
+    # If the page is still asking for the tablet, move the stream onto it here: the
+    # boot's own process does the flip, so it does not wait behind the session loop
+    # (which can be busy installing a build for minutes).
+    if [ "$(jq -r '.wanted // "phone"' "$DEVICE_FILE" 2>/dev/null)" = "tablet" ]; then
+        CUR_DEVICE=tablet
+        CUR_UDID=$TABLET_UDID
+        screen_of "$TABLET_UDID" || true
+        write_device_state
+        say "tablet: showing it"
+        NOTE="now showing the tablet"
+        publish "$(state live)"
+    fi
 }
 
 # What the page asked for, read from the request the control server leaves behind.
