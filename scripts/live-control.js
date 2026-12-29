@@ -75,6 +75,18 @@ let rotation = 0;
 function handleControl(req, res, url) {
   const name = url.searchParams.get('name') || '';
 
+  // What the session is showing right now, straight from the device file the
+  // session keeps. The page reads this instead of waiting for the state file on
+  // GitHub, so a switch shows up in a second rather than on the next publish.
+  if (url.pathname === '/ctl/device' && req.method === 'GET') {
+    try {
+      const state = JSON.parse(fs.readFileSync(DEVICE_FILE, 'utf8'));
+      return json(res, 200, state), true;
+    } catch (e) {
+      return json(res, 503, { ok: false, error: 'no device state yet' }), true;
+    }
+  }
+
   // The page's device switch. It only records what was asked for: the session
   // itself boots the tablet and moves the stream when it is actually ready, so a
   // tap here never leaves the page pointing at a device that is not up.
