@@ -125,7 +125,9 @@ tablet_profile() { # the first tablet hardware profile this SDK knows
 }
 
 api() {
-    curl -sS -H "Authorization: Bearer ${GH_TOKEN:-}" \
+    # Bounded: a publish that hangs must not stop the session's own loop.
+    curl -sS --max-time 25 --retry 2 --retry-delay 1 \
+        -H "Authorization: Bearer ${GH_TOKEN:-}" \
         -H "Accept: application/vnd.github+json" "$@"
 }
 
@@ -150,7 +152,12 @@ publish() {
         --arg b "$SESSION_BRANCH" \
         --arg s "$sha" \
         '{message: "session state", content: $c, branch: $b} + (if $s == "" then {} else {sha: $s} end)')
-    api -X PUT "$API/contents/session.json" -d "$payload" >/dev/null
+    local out
+    out=$(api -X PUT "$API/contents/session.json" -d "$payload" 2>&1) || true
+    case "$out" in
+        *'"content"'*) return 0 ;;
+        *) say "publish: the contents API did not take the state${out:+ (${out:0:120})}" ;;
+    esac
 }
 
 now_iso() { date -u +%Y-%m-%dT%H:%M:%SZ; }
@@ -221,7 +228,7 @@ apk_fingerprint() { # what the URL serves right now, without downloading it
 }
 
 fetch_apk() { # $1 = destination
-    curl -sSL --fail -o "$1" "$(with_bust "$APK_URL")"
+    curl -sSL --fail --max-time 180 -o "$1" "$(with_bust "$APK_URL")"
 }
 
 apksigner_bin() {
@@ -408,9 +415,11 @@ apply_device_choice() {
     if [ "$want" = "tablet" ] && [ "$TABLET_STATE" = "off" ]; then
         TABLET_STATE=starting
         write_device_state
+        # The boot goes first: it writes the device state itself, so the page learns
+        # what is happening even if the publish below is slow.
+        ( boot_tablet >>"$OUT/tablet.log" 2>&1 ) &
         NOTE="booting the tablet"
         publish "$(state live)"
-        ( boot_tablet >>"$OUT/tablet.log" 2>&1 ) &
     fi
 }
 
