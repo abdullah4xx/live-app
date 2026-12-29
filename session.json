@@ -1,5 +1,5 @@
 {
-  "status": "live",
+  "status": "ended",
   "app_name": "GlassTodo",
   "app_package": "com.abdullah.glasstodo",
   "udid": "emulator-5554",
@@ -12,12 +12,12 @@
     "phone": "ready",
     "tablet": "ready"
   },
-  "started_at": "2026-12-29T12:22:01Z",
-  "heartbeat": "2026-12-29T12:31:14Z",
-  "expires_at": "2026-12-29T13:22:01Z",
-  "remaining_s": 3063,
-  "build": "3dc62cc",
-  "tunnel": "https://teachers-concerning-inbox-harvard.trycloudflare.com",
-  "note": "now showing the tablet",
+  "started_at": "",
+  "heartbeat": "2026-12-29T12:31:28Z",
+  "expires_at": "2026-12-29T12:31:28Z",
+  "remaining_s": 0,
+  "build": "",
+  "tunnel": "",
+  "note": "the run finished",
   "start_url": "https://github.com/abdullah4xx/live-app/actions/workflows/session.yml"
 }
