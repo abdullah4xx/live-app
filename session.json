@@ -13,9 +13,9 @@
     "tablet": "off"
   },
   "started_at": "2026-12-29T11:13:46Z",
-  "heartbeat": "2026-12-29T11:16:07Z",
+  "heartbeat": "2026-12-29T11:17:09Z",
   "expires_at": "2026-12-29T12:13:46Z",
-  "remaining_s": 3459,
+  "remaining_s": 3397,
   "build": "7bd1565",
   "tunnel": "https://fitness-flat-featuring-countries.trycloudflare.com",
   "note": "",
