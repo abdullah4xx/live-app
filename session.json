@@ -13,11 +13,11 @@
     "tablet": "ready"
   },
   "started_at": "2026-12-29T11:13:46Z",
-  "heartbeat": "2026-12-29T11:18:15Z",
+  "heartbeat": "2026-12-29T11:19:15Z",
   "expires_at": "2026-12-29T12:13:46Z",
-  "remaining_s": 3397,
+  "remaining_s": 3271,
   "build": "7bd1565",
   "tunnel": "https://fitness-flat-featuring-countries.trycloudflare.com",
-  "note": "the tablet is ready",
+  "note": "booting the tablet",
   "start_url": "https://github.com/abdullah4xx/live-app/actions/workflows/session.yml"
 }
