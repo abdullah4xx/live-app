@@ -321,6 +321,16 @@ const PAGE = `<!doctype html>
     overflow: hidden;
     background: #000;
   }
+  /* The tablet: same frame, its own proportions. Width follows the height it has
+     room for, so a wide device never pushes the rail off the page. */
+  .phone.wide {
+    width: min(88vw, calc(84vh * var(--ar, 1.6)), 1180px);
+    height: auto;
+    aspect-ratio: var(--ar, 1.6);
+    border-radius: 26px;
+    padding: 11px;
+  }
+  .phone.wide .screen { border-radius: 17px; }
   iframe { display: block; width: 100%; height: 100%; border: 0; background: #000; }
   .idle {
     position: absolute;
@@ -362,6 +372,31 @@ const PAGE = `<!doctype html>
   }
   .caption a { color: #b9b9bd; }
   .caption .sep { color: #4a4a4e; }
+
+  .devices {
+    display: none;
+    gap: 4px;
+    padding: 4px;
+    border-radius: 999px;
+    border: 1px solid #2f2f31;
+    background: #1f1f22;
+  }
+  .devices.on { display: flex; }
+  .devices button {
+    padding: 7px 15px;
+    border: 0;
+    border-radius: 999px;
+    background: transparent;
+    color: #8c8c90;
+    font: inherit;
+    font-size: 12.5px;
+    font-weight: 600;
+    cursor: pointer;
+    transition: background .12s ease, color .12s ease;
+  }
+  .devices button:hover { color: #d7d7da; }
+  .devices button[aria-pressed="true"] { background: #2c2c2f; color: #fff; }
+  .devices button.waiting { color: #d9a441; }
 
   .stage { display: flex; align-items: center; gap: 22px; }
   .rail { display: none; flex-direction: column; gap: 10px; }
@@ -410,8 +445,12 @@ const PAGE = `<!doctype html>
 </style>
 </head>
 <body>
+  <div class="devices" id="devices">
+    <button data-device="phone" aria-pressed="true">Phone</button>
+    <button data-device="tablet" aria-pressed="false">Tablet</button>
+  </div>
   <div class="stage">
-  <div class="phone">
+  <div class="phone" id="frame">
     <div class="screen" id="screen">
       <div class="idle" id="idle">
         <span class="dot" id="dot"></span>
@@ -454,6 +493,47 @@ const PAGE = `<!doctype html>
   var rail = document.getElementById('rail');
   var typing = document.getElementById('typing');
   var typingInput = document.getElementById('typingInput');
+  var frameEl = document.getElementById('frame');
+  var devices = document.getElementById('devices');
+  var wanted = null;
+
+  // The device switch. It only asks: the session boots the tablet and moves the
+  // stream itself, so the page follows the session rather than guessing.
+  devices.addEventListener('click', function (e) {
+    var btn = e.target.closest('button');
+    if (!btn) return;
+    var want = btn.getAttribute('data-device');
+    if (!want) return;
+    wanted = want;
+    paintDevices(want, null);
+    ctl('/ctl/device', { device: want }).catch(function () {});
+  });
+
+  function paintDevices(showing, tablet) {
+    var btns = devices.querySelectorAll('button');
+    for (var i = 0; i < btns.length; i++) {
+      var name = btns[i].getAttribute('data-device');
+      btns[i].setAttribute('aria-pressed', name === showing ? 'true' : 'false');
+      btns[i].classList.toggle('waiting', name === 'tablet' && tablet === 'starting' && name !== showing);
+    }
+  }
+
+  function shapeFor(s) {
+    var dev = s.device === 'tablet' ? 'tablet' : 'phone';
+    var w = s.screen && Number(s.screen.width);
+    var h = s.screen && Number(s.screen.height);
+    if (!w || !h) {
+      if (dev === 'tablet') { w = 2560; h = 1600; } else { w = 1080; h = 2400; }
+    }
+    return { dev: dev, ar: w / h };
+  }
+
+  function showShape(s) {
+    var shape = shapeFor(s);
+    frameEl.style.setProperty('--ar', String(shape.ar));
+    frameEl.classList.toggle('wide', shape.ar > 1);
+    return shape;
+  }
 
   function ctl(path, body) {
     return fetch(path, {
@@ -582,6 +662,11 @@ const PAGE = `<!doctype html>
     var status = s.status || 'idle';
     var fresh = ageOf(s.heartbeat) < 90;
     if (s.start_url) startUrl = s.start_url;
+    var shape = showShape(s);
+    var tablet = (s.devices && s.devices.tablet) || 'off';
+    if (wanted && wanted === shape.dev) wanted = null;
+    devices.classList.toggle('on', status === 'live' && fresh);
+    paintDevices(wanted || shape.dev, tablet);
 
     if (status === 'live' && s.tunnel && fresh) {
       rail.classList.add('on');
@@ -589,6 +674,8 @@ const PAGE = `<!doctype html>
       caption.innerHTML = '<span class="dot live"></span><span>live</span>' +
         (s.build ? '<span class="sep">·</span><span>build ' + s.build + '</span>' : '') +
         '<span class="sep">·</span><span>' + mins(s.remaining_s) + '</span>' +
+        (tablet === 'starting' ? '<span class="sep">·</span><span>tablet starting</span>' : '') +
+        (tablet === 'failed' ? '<span class="sep">·</span><span>tablet failed</span>' : '') +
         (startUrl ? '<span class="sep">·</span><a href="' + startUrl + '" target="_blank" rel="noopener">stop</a>' : '');
       return;
     }
