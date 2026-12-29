@@ -1,5 +1,5 @@
 {
-  "status": "ended",
+  "status": "starting",
   "app_name": "GlassTodo",
   "app_package": "com.abdullah.glasstodo",
   "udid": "emulator-5554",
@@ -10,14 +10,14 @@
   },
   "devices": {
     "phone": "ready",
-    "tablet": "ready"
+    "tablet": "off"
   },
-  "started_at": "",
-  "heartbeat": "2026-12-29T11:22:47Z",
-  "expires_at": "2026-12-29T11:22:47Z",
-  "remaining_s": 0,
-  "build": "",
+  "started_at": "2026-12-29T11:25:30Z",
+  "heartbeat": "2026-12-29T11:25:30Z",
+  "expires_at": "2026-12-29T12:25:30Z",
+  "remaining_s": 3600,
+  "build": "ad15e89",
   "tunnel": "",
-  "note": "the run finished",
+  "note": "",
   "start_url": "https://github.com/abdullah4xx/live-app/actions/workflows/session.yml"
 }
