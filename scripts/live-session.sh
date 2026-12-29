@@ -393,6 +393,12 @@ boot_tablet() {
         return 1
     fi
     say "tablet: booted"
+    # A real tablet bucket: 1280x800 at 160 dpi is 800dp wide, the classic 10-inch
+    # tablet layout, and it stays light enough to run on a software GPU. An AVD the
+    # SDK makes without a device profile comes up 320x640, which is a phone.
+    adb -s "$TABLET_UDID" shell wm size 1280x800 >/dev/null 2>&1 || true
+    adb -s "$TABLET_UDID" shell wm density 160 >/dev/null 2>&1 || true
+    say "tablet: screen set to 1280x800 at 160 dpi"
     if fetch_apk "$OUT/tablet.apk" 2>/dev/null; then APK="$OUT/tablet.apk"; fi
     prepare_device "$TABLET_UDID"
     TABLET_STATE=ready
