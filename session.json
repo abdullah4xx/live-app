@@ -10,14 +10,14 @@
   },
   "devices": {
     "phone": "ready",
-    "tablet": "starting"
+    "tablet": "ready"
   },
   "started_at": "2026-12-29T12:22:01Z",
-  "heartbeat": "2026-12-29T12:28:37Z",
+  "heartbeat": "2026-12-29T12:29:01Z",
   "expires_at": "2026-12-29T13:22:01Z",
-  "remaining_s": 3204,
+  "remaining_s": 3269,
   "build": "3dc62cc",
   "tunnel": "https://teachers-concerning-inbox-harvard.trycloudflare.com",
-  "note": "booting the tablet",
+  "note": "the tablet is ready",
   "start_url": "https://github.com/abdullah4xx/live-app/actions/workflows/session.yml"
 }
