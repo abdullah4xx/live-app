@@ -13,9 +13,9 @@
     "tablet": "starting"
   },
   "started_at": "2026-12-29T11:40:22Z",
-  "heartbeat": "2026-12-29T11:46:32Z",
+  "heartbeat": "2026-12-29T11:46:58Z",
   "expires_at": "2026-12-29T12:40:22Z",
-  "remaining_s": 3268,
+  "remaining_s": 3204,
   "build": "88d42b5",
   "tunnel": "https://theft-acids-theories-beatles.trycloudflare.com",
   "note": "booting the tablet",
