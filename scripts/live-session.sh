@@ -663,6 +663,9 @@ while :; do
     now=$(date +%s)
     if [ "$now" -ge "$deadline" ]; then say "time is up"; break; fi
 
+    # The device file is the truth: the tablet's boot writes it from a subshell,
+    # so the loop has to re-read it before deciding anything.
+    read_device_state
     apply_device_choice
     switch_if_ready
 
