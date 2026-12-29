@@ -13,9 +13,9 @@
     "tablet": "ready"
   },
   "started_at": "2026-12-29T11:13:46Z",
-  "heartbeat": "2026-12-29T11:20:17Z",
+  "heartbeat": "2026-12-29T11:21:19Z",
   "expires_at": "2026-12-29T12:13:46Z",
-  "remaining_s": 3209,
+  "remaining_s": 3147,
   "build": "7bd1565",
   "tunnel": "https://fitness-flat-featuring-countries.trycloudflare.com",
   "note": "booting the tablet",
