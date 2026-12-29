@@ -71,13 +71,22 @@ screen_of() { # $1 = serial; sets SCREEN_W and SCREEN_H from the device itself
 }
 
 write_device_state() { # one file both the page and the control server read
-    jq -n --arg current "$CUR_DEVICE" --arg udid "$CUR_UDID" \
+    # The temp file is per process: the tablet's boot writes this file from its own
+    # process while the session loop writes it too, and a shared temp name makes one
+    # of the two writes lose its file between the redirect and the move.
+    local tmp="$DEVICE_FILE.$$.tmp"
+    if jq -n --arg current "$CUR_DEVICE" --arg udid "$CUR_UDID" \
         --argjson w "${SCREEN_W:-1080}" --argjson h "${SCREEN_H:-2400}" \
         --arg tablet "$TABLET_STATE" --arg tablet_udid "$TABLET_UDID" \
         --arg wanted "${WANTED:-phone}" \
         '{current: $current, udid: $udid, screen: {width: $w, height: $h},
           tablet: $tablet, tablet_udid: $tablet_udid, wanted: $wanted}' \
-        > "$DEVICE_FILE.tmp" 2>/dev/null && mv "$DEVICE_FILE.tmp" "$DEVICE_FILE"
+        > "$tmp" 2>/dev/null; then
+        mv "$tmp" "$DEVICE_FILE" 2>/dev/null || { rm -f "$tmp"; say "device: could not move the state file into place"; }
+    else
+        rm -f "$tmp"
+        say "device: could not write the state file"
+    fi
 }
 
 read_device_state() {
