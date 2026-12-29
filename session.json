@@ -13,9 +13,9 @@
     "tablet": "starting"
   },
   "started_at": "2026-12-29T12:33:14Z",
-  "heartbeat": "2026-12-29T12:39:20Z",
+  "heartbeat": "2026-12-29T12:39:47Z",
   "expires_at": "2026-12-29T13:33:14Z",
-  "remaining_s": 3272,
+  "remaining_s": 3208,
   "build": "6618e63",
   "tunnel": "https://staff-iii-geek-providing.trycloudflare.com",
   "note": "booting the tablet",
