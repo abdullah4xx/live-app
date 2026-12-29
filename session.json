@@ -13,9 +13,9 @@
     "tablet": "ready"
   },
   "started_at": "2026-12-29T12:02:39Z",
-  "heartbeat": "2026-12-29T12:12:23Z",
+  "heartbeat": "2026-12-29T12:13:26Z",
   "expires_at": "2026-12-29T13:02:39Z",
-  "remaining_s": 3016,
+  "remaining_s": 2953,
   "build": "e8fa1ab",
   "tunnel": "https://brad-referenced-caught-parents.trycloudflare.com",
   "note": "now showing the tablet",
