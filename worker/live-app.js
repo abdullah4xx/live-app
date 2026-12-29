@@ -494,6 +494,8 @@ const PAGE = `<!doctype html>
   var rail = document.getElementById('rail');
   var typing = document.getElementById('typing');
   var typingInput = document.getElementById('typingInput');
+  var liveTunnel = '';
+  var liveDevice = null;
   var frameEl = document.getElementById('frame');
   var devices = document.getElementById('devices');
   var wanted = null;
@@ -670,6 +672,7 @@ const PAGE = `<!doctype html>
     paintDevices(wanted || shape.dev, tablet);
 
     if (status === 'live' && s.tunnel && fresh) {
+      liveTunnel = s.tunnel;
       rail.classList.add('on');
       showStream(streamUrl(s));
       caption.innerHTML = '<span class="dot live"></span><span>live</span>' +
@@ -703,6 +706,32 @@ const PAGE = `<!doctype html>
     caption.innerHTML = '<span class="dot"></span><span>nothing running</span>';
   }
 
+  // The session's own control server knows which device is on screen right now.
+  // Reading it directly makes the switch immediate and independent of the state
+  // file the session publishes to GitHub.
+  function devicePoll() {
+    if (!frameSrc) return;
+    fetch('/ctl/device?t=' + Date.now(), { cache: 'no-store' })
+      .then(function (r) { return r.ok ? r.json() : null; })
+      .then(function (d) {
+        if (!d || !d.current) return;
+        var s = {
+          device: d.current,
+          screen: d.screen,
+          devices: { phone: 'ready', tablet: d.tablet || 'off' }
+        };
+        liveDevice = s;
+        showShape(s);
+        paintDevices(wanted || (s.device === 'tablet' ? 'tablet' : 'phone'), s.devices.tablet);
+        if (s.device === 'tablet' && frameSrc.indexOf('udid=emulator-5554') !== -1) {
+          showStream(streamUrl({ udid: d.udid, tunnel: liveTunnel }));
+        } else if (s.device === 'phone' && frameSrc.indexOf('udid=emulator-5554') === -1) {
+          showStream(streamUrl({ udid: d.udid, tunnel: liveTunnel }));
+        }
+      })
+      .catch(function () {});
+  }
+
   function poll() {
     fetch('/state?t=' + Date.now(), { cache: 'no-store' })
       .then(function (r) { return r.json(); })
@@ -715,6 +744,7 @@ const PAGE = `<!doctype html>
 
   poll();
   setInterval(poll, 5000);
+  setInterval(devicePoll, 3000);
 })();
 </script>
 </body>
