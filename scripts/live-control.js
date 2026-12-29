@@ -7,7 +7,7 @@
 
 const http = require('http');
 const net = require('net');
-const { execFile } = require('child_process');
+const { execFile, execFileSync } = require('child_process');
 const fs = require('fs');
 const crypto = require('crypto');
 
@@ -65,6 +65,41 @@ function adb(args, cb) {
   execFile('adb', ['-s', currentUdid()].concat(args), { maxBuffer: 32 * 1024 * 1024, encoding: 'buffer' }, cb);
 }
 
+// The phone's own serial, so a flip back does not have to guess it.
+const PHONE_UDID = process.env.LIVE_UDID || 'emulator-5554';
+
+function screenOfSync(udid) {
+  try {
+    const out = execFileSync('adb', ['-s', udid, 'shell', 'wm', 'size'], { encoding: 'utf8', timeout: 6000 });
+    const m = /Override size:\s*(\d+)x(\d+)/.exec(out) || /Physical size:\s*(\d+)x(\d+)/.exec(out);
+    if (m) return { width: Number(m[1]), height: Number(m[2]) };
+  } catch (e) {
+    // adb may be busy; the state keeps the size it already had.
+  }
+  return null;
+}
+
+function writeState(obj) {
+  const tmp = DEVICE_FILE + '.' + process.pid + '.tmp';
+  try {
+    fs.writeFileSync(tmp, JSON.stringify(obj));
+    fs.renameSync(tmp, DEVICE_FILE);
+    return true;
+  } catch (e) {
+    try { fs.unlinkSync(tmp); } catch (e2) { /* nothing to clean */ }
+    return false;
+  }
+}
+
+function flipTo(state, udid, name) {
+  const next = Object.assign({}, state, {
+    current: name,
+    udid: udid,
+    screen: screenOfSync(udid) || state.screen,
+  });
+  writeState(next);
+}
+
 function json(res, code, body) {
   res.writeHead(code, { 'content-type': 'application/json', 'cache-control': 'no-store' });
   res.end(JSON.stringify(body));
@@ -79,12 +114,26 @@ function handleControl(req, res, url) {
   // session keeps. The page reads this instead of waiting for the state file on
   // GitHub, so a switch shows up in a second rather than on the next publish.
   if (url.pathname === '/ctl/device' && req.method === 'GET') {
+    let state;
     try {
-      const state = JSON.parse(fs.readFileSync(DEVICE_FILE, 'utf8'));
-      return json(res, 200, state), true;
+      state = JSON.parse(fs.readFileSync(DEVICE_FILE, 'utf8'));
     } catch (e) {
       return json(res, 503, { ok: false, error: 'no device state yet' }), true;
     }
+    // The flip happens here rather than in the session's shell loop. This server is
+    // the one process the page talks to and it is never busy installing a build,
+    // which is what kept the loop from moving the stream when it should have.
+    if (state.wanted && state.wanted !== state.current) {
+      if (state.wanted === 'tablet' && state.tablet === 'ready' && state.tablet_udid) {
+        flipTo(state, state.tablet_udid, 'tablet');
+      } else if (state.wanted === 'phone') {
+        flipTo(state, PHONE_UDID, 'phone');
+      }
+      try {
+        state = JSON.parse(fs.readFileSync(DEVICE_FILE, 'utf8'));
+      } catch (e) { /* keep what we had */ }
+    }
+    return json(res, 200, state), true;
   }
 
   // The page's device switch. It only records what was asked for: the session
