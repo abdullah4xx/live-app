@@ -13,9 +13,9 @@
     "tablet": "ready"
   },
   "started_at": "2026-12-29T13:00:42Z",
-  "heartbeat": "2026-12-29T13:22:57Z",
+  "heartbeat": "2026-12-29T13:24:00Z",
   "expires_at": "2026-12-29T14:00:42Z",
-  "remaining_s": 2265,
+  "remaining_s": 2202,
   "build": "901a0ca",
   "tunnel": "https://ampland-relationships-waiting-crossword.trycloudflare.com",
   "note": "now showing the phone",
