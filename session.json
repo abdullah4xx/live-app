@@ -13,9 +13,9 @@
     "tablet": "ready"
   },
   "started_at": "2026-12-29T12:46:44Z",
-  "heartbeat": "2026-12-29T12:53:19Z",
+  "heartbeat": "2026-12-29T12:53:21Z",
   "expires_at": "2026-12-29T13:46:44Z",
-  "remaining_s": 3270,
+  "remaining_s": 3205,
   "build": "4fa8952",
   "tunnel": "https://pools-page-ser-organizational.trycloudflare.com",
   "note": "now showing the tablet",
