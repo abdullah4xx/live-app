@@ -13,9 +13,9 @@
     "tablet": "off"
   },
   "started_at": "2026-12-29T12:46:44Z",
-  "heartbeat": "2026-12-29T12:50:09Z",
+  "heartbeat": "2026-12-29T12:51:11Z",
   "expires_at": "2026-12-29T13:46:44Z",
-  "remaining_s": 3395,
+  "remaining_s": 3333,
   "build": "4fa8952",
   "tunnel": "https://pools-page-ser-organizational.trycloudflare.com",
   "note": "",
