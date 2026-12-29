@@ -625,8 +625,11 @@ const PAGE = `<!doctype html>
 
   function streamUrl(s) {
     var udid = s.udid || 'emulator-5554';
-    var wsHost = String(s.tunnel || '').replace(/^https:\\/\\//, '').replace(/\\/$/, '');
-    var ws = 'wss://' + wsHost + '/?action=proxy-adb&remote=tcp%3A8886&udid=' + udid;
+    // The stream socket goes back through this worker, not straight to the tunnel:
+    // the session's control layer refuses a connection that did not come through
+    // here, and only this worker can add the key it checks.
+    var wsProto = location.protocol === 'https:' ? 'wss://' : 'ws://';
+    var ws = wsProto + location.host + '/live/?action=proxy-adb&remote=tcp%3A8886&udid=' + udid;
     var q = new URLSearchParams({
       action: 'stream',
       udid: udid,
