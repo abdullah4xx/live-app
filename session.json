@@ -13,9 +13,9 @@
     "tablet": "off"
   },
   "started_at": "2026-12-29T10:57:42Z",
-  "heartbeat": "2026-12-29T11:00:13Z",
+  "heartbeat": "2026-12-29T11:01:16Z",
   "expires_at": "2026-12-29T11:57:42Z",
-  "remaining_s": 3449,
+  "remaining_s": 3386,
   "build": "aa70448",
   "tunnel": "https://leave-task-promotes-perry.trycloudflare.com",
   "note": "",
