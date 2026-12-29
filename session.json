@@ -13,9 +13,9 @@
     "tablet": "off"
   },
   "started_at": "2026-12-29T11:40:22Z",
-  "heartbeat": "2026-12-29T11:42:43Z",
+  "heartbeat": "2026-12-29T11:42:45Z",
   "expires_at": "2026-12-29T12:40:22Z",
-  "remaining_s": 3459,
+  "remaining_s": 3457,
   "build": "88d42b5",
   "tunnel": "https://theft-acids-theories-beatles.trycloudflare.com",
   "note": "",
