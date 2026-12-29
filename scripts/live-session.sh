@@ -60,8 +60,10 @@ quiet_launcher() { # $1 = serial
 
 screen_of() { # $1 = serial; sets SCREEN_W and SCREEN_H from the device itself
     local size
+    # An override wins: wm size prints "Physical size: 320x640, Override size:
+    # 1280x800" once the session has set a tablet resolution.
     size=$(adb -s "$1" shell wm size 2>/dev/null | tr -d '\r' \
-        | awk -F': *' '/Physical size/ {print $2; exit}')
+        | awk -F': *' '/Override size/ {print $2; exit} /Physical size/ {print $2}')
     case "$size" in
         [0-9]*x[0-9]*) SCREEN_W=${size%x*}; SCREEN_H=${size#*x}; return 0 ;;
     esac
