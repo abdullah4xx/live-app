@@ -1,14 +1,23 @@
 {
-  "status": "ended",
-  "app_name": "Futurity",
-  "app_package": "com.futurity.app",
+  "status": "starting",
+  "app_name": "GlassTodo",
+  "app_package": "com.abdullah.glasstodo",
   "udid": "emulator-5554",
-  "started_at": "",
-  "heartbeat": "2026-12-23T12:09:39Z",
-  "expires_at": "2026-12-23T12:09:39Z",
-  "remaining_s": 0,
-  "build": "",
+  "device": "phone",
+  "screen": {
+    "width": 1080,
+    "height": 2400
+  },
+  "devices": {
+    "phone": "ready",
+    "tablet": "off"
+  },
+  "started_at": "2026-12-29T10:57:42Z",
+  "heartbeat": "2026-12-29T10:57:42Z",
+  "expires_at": "2026-12-29T11:57:42Z",
+  "remaining_s": 3600,
+  "build": "aa70448",
   "tunnel": "",
-  "note": "the run finished",
+  "note": "",
   "start_url": "https://github.com/abdullah4xx/live-app/actions/workflows/session.yml"
 }
