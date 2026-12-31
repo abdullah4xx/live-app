@@ -65,7 +65,14 @@ proxies the stream through the tunnel, and answers `/state` by reading the newes
 file at that commit's sha, because raw.githubusercontent caches branch files for
 minutes).
 
-Deploy with `wrangler deploy` from `worker/`, keeping the name `live-app`.
+Deployed automatically. Any push to `main` that touches `worker/` or
+`scripts/live-control.js` runs `.github/workflows/release.yml`, which checks the
+files parse, runs the gate test, puts the control key on the worker, deploys it,
+checks the live URL answers, and publishes a GitHub Release with the deployed
+source (`live-app-<version>.zip`). The version is bumped from the newest `v*` tag.
+Pushing a tag deploys that version as it is; pushing only docs or workflows
+deploys nothing. The worker's name stays `live-app`, because the page's saved URL
+depends on it.
 
 ## Known limits
 
