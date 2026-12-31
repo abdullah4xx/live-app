@@ -10,14 +10,14 @@
   },
   "devices": {
     "phone": "ready",
-    "tablet": "off"
+    "tablet": "starting"
   },
   "started_at": "2026-12-31T20:39:34Z",
-  "heartbeat": "2026-12-31T20:41:56Z",
+  "heartbeat": "2026-12-31T20:42:22Z",
   "expires_at": "2026-12-31T22:09:34Z",
   "remaining_s": 5258,
   "build": "9f7e55d",
   "tunnel": "https://spent-off-apartments-twisted.trycloudflare.com",
-  "note": "",
+  "note": "booting the tablet",
   "start_url": "https://github.com/abdullah4xx/live-app/actions/workflows/session.yml"
 }
