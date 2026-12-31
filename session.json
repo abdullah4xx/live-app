@@ -13,9 +13,9 @@
     "tablet": "starting"
   },
   "started_at": "2026-12-31T22:31:46Z",
-  "heartbeat": "2026-12-31T22:36:14Z",
+  "heartbeat": "2026-12-31T22:36:16Z",
   "expires_at": "2027-01-01T00:31:46Z",
-  "remaining_s": 6994,
+  "remaining_s": 6932,
   "build": "9f7e55d",
   "tunnel": "https://yang-running-sure-liability.trycloudflare.com",
   "note": "booting the tablet",
