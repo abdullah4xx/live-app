@@ -1,5 +1,5 @@
 {
-  "status": "starting",
+  "status": "live",
   "app_name": "Futurity",
   "app_package": "com.futurity.app",
   "udid": "emulator-5554",
@@ -13,11 +13,11 @@
     "tablet": "off"
   },
   "started_at": "2026-12-31T20:39:34Z",
-  "heartbeat": "2026-12-31T20:39:34Z",
+  "heartbeat": "2026-12-31T20:41:54Z",
   "expires_at": "2026-12-31T22:09:34Z",
-  "remaining_s": 5400,
+  "remaining_s": 5260,
   "build": "9f7e55d",
-  "tunnel": "",
+  "tunnel": "https://spent-off-apartments-twisted.trycloudflare.com",
   "note": "",
   "start_url": "https://github.com/abdullah4xx/live-app/actions/workflows/session.yml"
 }
