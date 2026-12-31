@@ -13,9 +13,9 @@
     "tablet": "ready"
   },
   "started_at": "2026-12-31T22:31:46Z",
-  "heartbeat": "2026-12-31T22:47:46Z",
+  "heartbeat": "2026-12-31T22:48:48Z",
   "expires_at": "2027-01-01T00:31:46Z",
-  "remaining_s": 6241,
+  "remaining_s": 6178,
   "build": "9f7e55d",
   "tunnel": "https://yang-running-sure-liability.trycloudflare.com",
   "note": "now showing the phone",
