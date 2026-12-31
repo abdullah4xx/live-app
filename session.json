@@ -1,5 +1,5 @@
 {
-  "status": "starting",
+  "status": "live",
   "app_name": "Futurity",
   "app_package": "com.futurity.app",
   "udid": "emulator-5554",
@@ -13,11 +13,11 @@
     "tablet": "off"
   },
   "started_at": "2026-12-31T22:31:46Z",
-  "heartbeat": "2026-12-31T22:31:46Z",
+  "heartbeat": "2026-12-31T22:34:08Z",
   "expires_at": "2027-01-01T00:31:46Z",
-  "remaining_s": 7200,
+  "remaining_s": 7058,
   "build": "9f7e55d",
-  "tunnel": "",
+  "tunnel": "https://yang-running-sure-liability.trycloudflare.com",
   "note": "",
   "start_url": "https://github.com/abdullah4xx/live-app/actions/workflows/session.yml"
 }
