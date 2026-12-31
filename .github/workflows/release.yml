@@ -49,6 +49,13 @@ jobs:
         id: ver
         run: |
           set -euo pipefail
+          # A commit that says [skip release] is housekeeping, not a change to ship.
+          if [ "$GITHUB_EVENT_NAME" = "push" ] && git log -1 --pretty=%B | grep -q '\[skip release\]'; then
+            echo "skip=true" >> "$GITHUB_OUTPUT"
+            echo "This commit asks to be skipped; nothing to deploy."
+            exit 0
+          fi
+          echo "skip=false" >> "$GITHUB_OUTPUT"
           latest=$(git tag -l 'v[0-9]*' --sort=-v:refname | head -1)
           if [ "$GITHUB_EVENT_NAME" = "push" ] && [ "${GITHUB_REF}" = "refs/heads/main" ]; then
             if [ -z "$latest" ]; then
@@ -75,15 +82,18 @@ jobs:
           echo "Live App $VERSION, previous tag: ${latest:-none}"
 
       - name: The files parse
+        if: steps.ver.outputs.skip != 'true'
         run: |
           set -euo pipefail
           node --check worker/live-app.js
           node --check scripts/live-control.js
 
       - name: The gate holds
+        if: steps.ver.outputs.skip != 'true'
         run: node scripts/test-gate.mjs
 
       - name: Put the control key on the worker
+        if: steps.ver.outputs.skip != 'true'
         working-directory: worker
         env:
           LIVE_KEY: ${{ secrets.LIVE_KEY }}
@@ -93,10 +103,12 @@ jobs:
           printf '%s' "$LIVE_KEY" | npx --yes wrangler@4 secret put LIVE_KEY --name live-app
 
       - name: Deploy the worker
+        if: steps.ver.outputs.skip != 'true'
         working-directory: worker
         run: npx --yes wrangler@4 deploy
 
       - name: The live page answers
+        if: steps.ver.outputs.skip != 'true'
         # The page itself is behind the control key, so a signed-out request is
         # expected to be refused with 401. What must not happen is the worker
         # being gone (5xx or no answer at all).
@@ -110,6 +122,7 @@ jobs:
           esac
 
       - name: Pack the deployed source
+        if: steps.ver.outputs.skip != 'true'
         env:
           VERSION: ${{ steps.ver.outputs.version }}
         run: |
@@ -119,6 +132,7 @@ jobs:
           ls -l out
 
       - name: Write the notes
+        if: steps.ver.outputs.skip != 'true'
         env:
           VERSION: ${{ steps.ver.outputs.version }}
           PREV_TAG: ${{ steps.ver.outputs.prev_tag }}
@@ -140,6 +154,7 @@ jobs:
           cat "$RUNNER_TEMP/notes.md"
 
       - name: Publish the release
+        if: steps.ver.outputs.skip != 'true'
         uses: softprops/action-gh-release@v2
         with:
           tag_name: v${{ steps.ver.outputs.version }}
@@ -150,6 +165,7 @@ jobs:
           fail_on_unmatched_files: true
 
       - name: Summary
+        if: steps.ver.outputs.skip != 'true'
         env:
           VERSION: ${{ steps.ver.outputs.version }}
         run: |

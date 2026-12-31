@@ -1,4 +1,3 @@
-// Deployed by .github/workflows/release.yml on every push that touches this file.
 // Live App: the phone frame page, and nothing else.
 //
 // It shows whichever app a session is running. Nothing here names an app: the page
