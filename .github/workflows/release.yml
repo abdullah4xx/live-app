@@ -1,0 +1,153 @@
+name: Release
+
+# Every change to the worker or the page becomes a live deploy and a GitHub
+# Release, with no hand work - the same deal Audix and Sawt have.
+#
+# - push to main touching worker/ or scripts/live-control.js: the version is
+#   bumped from the newest v* tag, the worker is deployed, the live URL is
+#   checked, and the Release is published with the deployed source.
+# - push a v* tag, or run it by hand: deploy and publish as it is (no bump).
+#
+# Docs-only and workflow-only pushes deploy nothing, so editing the README or
+# this file cannot take the page down.
+
+on:
+  push:
+    branches: [main]
+    tags: ['v*']
+    paths:
+      - 'worker/**'
+      - 'scripts/live-control.js'
+      - 'scripts/test-gate.mjs'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: live-app-release
+  cancel-in-progress: false
+
+jobs:
+  release:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    env:
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      CLOUDFLARE_ACCOUNT_ID: f4fec89e511e1d487bee4cf537d70d52
+      LIVE_URL: https://live-app.abdullah684u.workers.dev/
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: Work out the version
+        id: ver
+        run: |
+          set -euo pipefail
+          latest=$(git tag -l 'v[0-9]*' --sort=-v:refname | head -1)
+          if [ "$GITHUB_EVENT_NAME" = "push" ] && [ "${GITHUB_REF}" = "refs/heads/main" ]; then
+            base=${latest#v}
+            base=${base:-0.9.9}
+            IFS=. read -r MA MI PA <<<"$base"
+            PA=$((PA + 1))
+            while git rev-parse -q --verify "refs/tags/v$MA.$MI.$PA" >/dev/null; do PA=$((PA + 1)); done
+            VERSION="$MA.$MI.$PA"
+          else
+            VERSION="${GITHUB_REF_NAME#v}"
+            [ "$GITHUB_EVENT_NAME" = "workflow_dispatch" ] && VERSION="${latest#v}"
+          fi
+          if ! printf '%s' "$VERSION" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+$'; then
+            echo "::error::Version '$VERSION' is not MAJOR.MINOR.PATCH"; exit 1
+          fi
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+          echo "prev_tag=$latest" >> "$GITHUB_OUTPUT"
+          echo "Live App $VERSION, previous tag: ${latest:-none}"
+
+      - name: The files parse
+        run: |
+          set -euo pipefail
+          node --check worker/live-app.js
+          node --check scripts/live-control.js
+
+      - name: The gate holds
+        run: node scripts/test-gate.mjs
+
+      - name: Put the control key on the worker
+        working-directory: worker
+        env:
+          LIVE_KEY: ${{ secrets.LIVE_KEY }}
+        run: |
+          set -euo pipefail
+          if [ -z "$LIVE_KEY" ]; then echo "::error::LIVE_KEY is empty"; exit 1; fi
+          printf '%s' "$LIVE_KEY" | npx --yes wrangler@4 secret put LIVE_KEY --name live-app
+
+      - name: Deploy the worker
+        working-directory: worker
+        run: npx --yes wrangler@4 deploy
+
+      - name: The live page answers
+        run: |
+          set -euo pipefail
+          code=$(curl -sS -o /dev/null -w '%{http_code}' --retry 5 --retry-delay 3 "$LIVE_URL")
+          echo "GET $LIVE_URL -> $code"
+          if [ "$code" != "200" ]; then
+            echo "::error::The deployed worker did not answer 200 on $LIVE_URL"
+            exit 1
+          fi
+
+      - name: Pack the deployed source
+        env:
+          VERSION: ${{ steps.ver.outputs.version }}
+        run: |
+          set -euo pipefail
+          mkdir -p out
+          zip -qr "out/live-app-$VERSION.zip" worker scripts README.md
+          ls -l out
+
+      - name: Write the notes
+        env:
+          VERSION: ${{ steps.ver.outputs.version }}
+          PREV_TAG: ${{ steps.ver.outputs.prev_tag }}
+        run: |
+          set -euo pipefail
+          {
+            echo "Live App $VERSION is deployed: $LIVE_URL"
+            echo
+            if [ -n "$PREV_TAG" ]; then
+              echo "### What changed"
+              echo
+              git log --no-merges --pretty='- %s' "$PREV_TAG..HEAD" 2>/dev/null | head -12 || true
+              echo
+            fi
+            echo "live-app-$VERSION.zip is the worker and page source that is now live."
+            echo
+            echo "Deployed by this repository's Release workflow on push; the page was checked for a 200 before this release was published."
+          } > "$RUNNER_TEMP/notes.md"
+          cat "$RUNNER_TEMP/notes.md"
+
+      - name: Publish the release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v${{ steps.ver.outputs.version }}
+          target_commitish: ${{ github.sha }}
+          name: Live App ${{ steps.ver.outputs.version }}
+          body_path: ${{ runner.temp }}/notes.md
+          files: out/live-app-${{ steps.ver.outputs.version }}.zip
+          fail_on_unmatched_files: true
+
+      - name: Summary
+        env:
+          VERSION: ${{ steps.ver.outputs.version }}
+        run: |
+          {
+            echo "### Live App $VERSION is live"
+            echo
+            echo "- page: $LIVE_URL"
+            echo "- release: https://github.com/$GITHUB_REPOSITORY/releases/tag/v$VERSION"
+            echo "- run: $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
+          } >> "$GITHUB_STEP_SUMMARY"
