@@ -10,14 +10,14 @@
   },
   "devices": {
     "phone": "ready",
-    "tablet": "off"
+    "tablet": "starting"
   },
   "started_at": "2026-12-31T22:31:46Z",
-  "heartbeat": "2026-12-31T22:35:12Z",
+  "heartbeat": "2026-12-31T22:36:14Z",
   "expires_at": "2027-01-01T00:31:46Z",
   "remaining_s": 6994,
   "build": "9f7e55d",
   "tunnel": "https://yang-running-sure-liability.trycloudflare.com",
-  "note": "",
+  "note": "booting the tablet",
   "start_url": "https://github.com/abdullah4xx/live-app/actions/workflows/session.yml"
 }
