@@ -13,9 +13,9 @@
     "tablet": "ready"
   },
   "started_at": "2026-12-31T20:39:34Z",
-  "heartbeat": "2026-12-31T22:03:46Z",
+  "heartbeat": "2026-12-31T22:04:49Z",
   "expires_at": "2026-12-31T22:09:34Z",
-  "remaining_s": 348,
+  "remaining_s": 285,
   "build": "9f7e55d",
   "tunnel": "https://spent-off-apartments-twisted.trycloudflare.com",
   "note": "now showing the tablet",
