@@ -51,8 +51,14 @@ jobs:
           set -euo pipefail
           latest=$(git tag -l 'v[0-9]*' --sort=-v:refname | head -1)
           if [ "$GITHUB_EVENT_NAME" = "push" ] && [ "${GITHUB_REF}" = "refs/heads/main" ]; then
+            if [ -z "$latest" ]; then
+              # first release of the project
+              echo "version=1.0.0" >> "$GITHUB_OUTPUT"
+              echo "prev_tag=" >> "$GITHUB_OUTPUT"
+              echo "Live App 1.0.0, the first release"
+              exit 0
+            fi
             base=${latest#v}
-            base=${base:-0.9.9}
             IFS=. read -r MA MI PA <<<"$base"
             PA=$((PA + 1))
             while git rev-parse -q --verify "refs/tags/v$MA.$MI.$PA" >/dev/null; do PA=$((PA + 1)); done
