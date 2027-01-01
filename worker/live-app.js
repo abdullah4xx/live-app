@@ -1422,3 +1422,6 @@ function derToRaw(sig, size = 32) {
   }
   return out;
 }
+
+// Deployed from this file; the Release workflow puts LIVE_KEY and START_TOKEN on
+// the worker and deploys it on every push that touches worker/ or scripts/.
