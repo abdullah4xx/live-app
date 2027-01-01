@@ -335,8 +335,6 @@ sync_device() { # $1 = serial
 prepare_device "$UDID"
 say "system bars set, app relaunched"
 
-say "system bars set, app relaunched"
-
 screen_of "$UDID" || true
 write_device_state
 
