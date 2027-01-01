@@ -208,6 +208,16 @@ jobs:
           done
           test -s "$OUT/tunnel.url"
 
+      # The AVD, with the quickboot snapshot the session saves once it is up, is
+      # what turns a cold Android boot into a few seconds. A fixed key: the first
+      # run fills it and every later run restores it. Bump the -v1 if a snapshot
+      # ever goes bad, which starts the cache over with a cold boot.
+      - name: Keep the device image between sessions
+        uses: actions/cache@v4
+        with:
+          path: ~/.android/avd
+          key: avd-api35-x86_64-v1
+
       # Plain AOSP at API 35: no Google APIs image, nothing bundled that the app
       # does not need.
       - name: Run the live session
@@ -223,7 +233,8 @@ jobs:
           profile: pixel_6
           target: default
           disable-animations: true
-          emulator-options: -no-window -gpu off -noaudio -no-boot-anim -camera-back none -no-snapshot -cores 4 -memory 4096
+          force-avd-creation: false
+          emulator-options: -no-window -gpu off -noaudio -no-boot-anim -camera-back none -cores 4 -memory 4096
           script: bash scripts/live-session.sh
 
       # Every distinct screen the session showed, one frame each, kept whether or
