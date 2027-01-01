@@ -13,9 +13,9 @@
     "tablet": "off"
   },
   "started_at": "2027-01-01T09:24:33Z",
-  "heartbeat": "2027-01-01T09:27:45Z",
+  "heartbeat": "2027-01-01T09:27:46Z",
   "expires_at": "2027-01-01T09:30:33Z",
-  "remaining_s": 168,
+  "remaining_s": 167,
   "build": "2dfe7ac",
   "tunnel": "https://marketing-computational-sie-delivery.trycloudflare.com",
   "note": "",
