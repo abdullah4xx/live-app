@@ -1,5 +1,5 @@
 {
-  "status": "live",
+  "status": "ended",
   "app_name": "GlassTodo",
   "app_package": "com.abdullah.glasstodo",
   "udid": "emulator-5554",
@@ -12,12 +12,12 @@
     "phone": "ready",
     "tablet": "off"
   },
-  "started_at": "2027-01-01T09:09:57Z",
-  "heartbeat": "2027-01-01T09:13:24Z",
-  "expires_at": "2027-01-01T10:09:56Z",
-  "remaining_s": 3392,
-  "build": "3608e66",
-  "tunnel": "https://guidance-portion-tee-hydraulic.trycloudflare.com",
-  "note": "",
+  "started_at": "",
+  "heartbeat": "2027-01-01T09:14:17Z",
+  "expires_at": "2027-01-01T09:14:17Z",
+  "remaining_s": 0,
+  "build": "",
+  "tunnel": "",
+  "note": "the run finished",
   "start_url": "https://github.com/abdullah4xx/live-app/actions/workflows/session.yml"
 }
