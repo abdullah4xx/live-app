@@ -4,8 +4,35 @@ A page that shows a real Android phone or tablet in its frame, started on demand
 with your taps reaching it. Nothing runs between sessions.
 
 - Page: <https://live-app.abdullah684u.workers.dev>
-- Start a session: the page's **Start a session** button opens this repo's
-  *Live session* workflow. Tap **Run workflow**.
+- Start a session: the page's **Start a session** button starts this repo's
+  *Live session* workflow itself, through the worker, so nothing sends you to
+  github.com. The Phone | Tablet switch sits on the page before a session exists,
+  and the choice is applied as soon as the session is up. If the worker has no
+  start token, the button falls back to opening the workflow page.
+
+## Getting in
+
+The page is one door, and it covers everything behind it: the page itself, the
+state, the stream, and every control call. Two ways through:
+
+- **A passkey on the phone.** Fingerprint or face, nothing to type. The credential
+  is made on the device and stays there; the worker keeps only its public key, in
+  a Workers KV namespace bound as `PASSKEYS`. The browser is asked for it with the
+  site's own hostname as the relying party, so it is tied to this domain.
+- **The control key.** Still works, and it is the fallback: a lost or wiped phone
+  never locks the page. It is the `LIVE_KEY` secret on the worker, and the repo's
+  `LIVE_KEY` Actions secret is what puts it there on every deploy, so the two stay
+  in step.
+
+Adding a passkey needs the key once: unlock with the key, and the first unlock on
+a worker with no passkey lands on `/passkeys`, which adds one. That page also
+lists what is registered and can remove them. Nothing can be added or removed
+without the key, and signing in with a passkey only sets the same cookie the key
+sets.
+
+What a wrong or missing passkey gets you: the sign-in refuses and says why, the
+key form stays on the page, and the rest of the site stays locked. A device with
+no passkey simply sees the key form.
 
 ## The two devices
 

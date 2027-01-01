@@ -29,17 +29,40 @@ export default {
       });
     }
 
+    const ctx = {
+      env,
+      url,
+      key,
+      origin: url.origin,
+      rpId: String((env && env.RP_ID) || url.hostname).toLowerCase(),
+      kv: passkeyStore(env),
+    };
+
+    // Passkeys. The two sign-in endpoints are the door and answer without a key;
+    // everything else under /passkey and /passkeys needs the control key first, so
+    // a passkey can only ever be added by someone who already holds the key.
+    if (url.pathname === '/passkeys' || url.pathname === '/passkeys/remove' || url.pathname.startsWith('/passkey/')) {
+      return passkeyRoutes(request, ctx);
+    }
+
     if (url.pathname === '/' || url.pathname === '/index.html') {
       if (request.method === 'POST') {
         const form = await request.formData().catch(() => null);
         const given = form ? String(form.get('key') || '') : '';
-        if (!same(given, key)) return unlock();
+        if (!same(given, key)) return unlock(ctx);
+        // First unlock with the key on a worker that has no passkey yet lands on
+        // the page that adds one, so the key is only ever typed this once.
+        const hasPasskey = await anyPasskey(ctx);
         return new Response(null, {
           status: 303,
-          headers: { location: '/', 'set-cookie': cookieHeader(key, COOKIE_MAX_AGE), 'cache-control': 'no-store' },
+          headers: {
+            location: hasPasskey ? '/' : '/passkeys',
+            'set-cookie': cookieHeader(key, COOKIE_MAX_AGE),
+            'cache-control': 'no-store',
+          },
         });
       }
-      if (!allowed(request, url, key)) return unlock();
+      if (!allowed(request, url, key)) return unlock(ctx);
       // A key that arrived in the query string moves into the cookie and out of
       // the address bar, so it stops travelling in URLs and browser history.
       if (url.searchParams.has('key')) {
@@ -52,6 +75,13 @@ export default {
       return new Response(PAGE.replace('__START_URL__', startUrl.replace(/"/g, '%22')), {
         headers: { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store' },
       });
+    }
+
+    // One tap on the page starts a session: the worker asks GitHub to run the
+    // session workflow, so the page never has to hand the phone to github.com.
+    if (url.pathname === '/start' && request.method === 'POST') {
+      if (!allowed(request, url, key)) return json({ error: 'locked' }, 401);
+      return startSession(request, env);
     }
 
     if (url.pathname === '/lock') {
@@ -82,6 +112,33 @@ export default {
   },
 };
 
+// Starting a session is one GitHub API call. It needs a token with Actions write
+// on this repository, held as the worker secret START_TOKEN; without it the page
+// falls back to opening the workflow page, which is what it used to do.
+async function startSession(request, env) {
+  const token = (env && env.START_TOKEN) || '';
+  const { repo } = source(env);
+  const workflow = (env && env.START_WORKFLOW) || 'session.yml';
+  if (!token) return json({ error: 'starting from the page is not set up on this worker' }, 503);
+  if (!repo) return json({ error: 'no repository is set' }, 503);
+  const asked = await request.json().catch(() => null);
+  const minutes = Math.max(5, Math.min(330, Number((asked && asked.minutes) || 60)));
+  const res = await fetch(`https://api.github.com/repos/${repo}/actions/workflows/${workflow}/dispatches`, {
+    method: 'POST',
+    headers: {
+      authorization: `Bearer ${token}`,
+      accept: 'application/vnd.github+json',
+      'content-type': 'application/json',
+      'user-agent': 'live-app-worker',
+      'x-github-api-version': '2022-11-28',
+    },
+    body: JSON.stringify({ ref: 'main', inputs: { minutes: String(minutes) } }),
+  });
+  if (res.status === 204) return json({ ok: true, started: true });
+  const detail = (await res.text().catch(() => '')).slice(0, 200);
+  return json({ error: `GitHub refused the start (${res.status})`, detail }, 502);
+}
+
 function keyOf(env) {
   const key = env && env.LIVE_KEY;
   return typeof key === 'string' && key.length >= 16 ? key : '';
@@ -107,46 +164,231 @@ function allowed(request, url, key) {
   return same(request.headers.get('x-live-key') || '', key);
 }
 
-function unlock() {
-  return new Response(UNLOCK, {
-    status: 401,
-    headers: {
-      'content-type': 'text/html; charset=utf-8',
-      'cache-control': 'no-store',
-      'referrer-policy': 'no-referrer',
-      'x-frame-options': 'DENY',
-      'x-content-type-options': 'nosniff',
-      'content-security-policy': "default-src 'none'; style-src 'unsafe-inline'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'",
-    },
-  });
+async function unlock(ctx) {
+  const has = await anyPasskey(ctx);
+  return new Response(unlockPage(has), { status: 401, headers: pageHeaders() });
 }
 
-const UNLOCK = `<!doctype html>
+function pageHeaders() {
+  return {
+    'content-type': 'text/html; charset=utf-8',
+    'cache-control': 'no-store',
+    'referrer-policy': 'no-referrer',
+    'x-frame-options': 'DENY',
+    'x-content-type-options': 'nosniff',
+    'content-security-policy':
+      "default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; connect-src 'self'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'",
+  };
+}
+
+const PAGE_CSS = `
+  :root { color-scheme: dark; }
+  body { margin: 0; min-height: 100vh; display: grid; place-items: center; background: #1a1a1b; color: #e9e9ea; font: 14px/1.45 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; }
+  main { display: grid; gap: 14px; width: min(86vw, 340px); }
+  form { display: grid; gap: 12px; }
+  h1 { margin: 0 0 4px; font-size: 16px; font-weight: 600; }
+  p { margin: 0; color: #8c8c90; font-size: 12.5px; }
+  input { padding: 12px 14px; border-radius: 10px; border: 1px solid #34343a; background: #1f1f22; color: #eee; font-size: 14px; }
+  button { padding: 12px 14px; border-radius: 10px; border: 0; background: #f2f2f3; color: #101011; font-weight: 600; font-size: 14px; cursor: pointer; }
+  button[disabled] { opacity: .55; cursor: default; }
+  button.passkey { background: #2b2b2f; color: #f2f2f3; border: 1px solid #3a3a40; }
+  .or { text-align: center; color: #5d5d63; font-size: 12px; }
+  .note { min-height: 18px; color: #d9a441; font-size: 12.5px; }
+  ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
+  li { display: flex; justify-content: space-between; gap: 10px; padding: 10px 12px; border: 1px solid #2f2f31; border-radius: 10px; background: #1f1f22; font-size: 12.5px; }
+  li.none { color: #8c8c90; justify-content: flex-start; }
+  code { color: #9a9aa0; font-size: 11.5px; }
+  a.open { color: #b9b9bd; text-align: center; font-size: 12.5px; }
+  button.danger { background: transparent; color: #d98b8b; border: 1px solid #4a3030; }
+`;
+
+function unlockPage(has) {
+  const passkeyBlock = has
+    ? `<button class="passkey" id="passkey" type="button">Sign in with a passkey</button>
+  <p class="or">or</p>`
+    : '';
+  const hint = has ? 'Enter the control key instead.' : 'Enter the control key to open the session.';
+  return `<!doctype html>
 <html lang="en">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="robots" content="noindex">
 <title>Live App</title>
-<style>
-  :root { color-scheme: dark; }
-  body { margin: 0; min-height: 100vh; display: grid; place-items: center; background: #1a1a1b; color: #e9e9ea; font: 14px/1.45 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; }
-  form { display: grid; gap: 12px; width: min(86vw, 320px); }
-  h1 { margin: 0 0 4px; font-size: 16px; font-weight: 600; }
-  p { margin: 0; color: #8c8c90; font-size: 12.5px; }
-  input { padding: 12px 14px; border-radius: 10px; border: 1px solid #34343a; background: #1f1f22; color: #eee; font-size: 14px; }
-  button { padding: 12px 14px; border-radius: 10px; border: 0; background: #f2f2f3; color: #101011; font-weight: 600; font-size: 14px; cursor: pointer; }
-</style>
+<style>${PAGE_CSS}</style>
 </head>
 <body>
-<form method="post" action="/">
-  <h1>Live App</h1>
-  <p>Enter the control key to open the session.</p>
-  <input type="password" name="key" autocomplete="current-password" autofocus required>
-  <button type="submit">Open</button>
-</form>
+<main>
+  ${passkeyBlock}
+  <form method="post" action="/">
+    <h1>Live App</h1>
+    <p>${hint}</p>
+    <input type="password" name="key" autocomplete="current-password"${has ? '' : ' autofocus'} required>
+    <button type="submit">Open</button>
+  </form>
+  <p class="note" id="note" role="status"></p>
+</main>
+${has ? PASSKEY_LOGIN_JS : ''}
 </body>
 </html>`;
+}
+
+async function passkeysPage(ctx) {
+  const creds = await listPasskeys(ctx);
+  const ready = !!ctx.kv;
+  const rows = creds.length
+    ? creds
+        .map((c) => {
+          const when = c.at ? new Date(c.at).toISOString().slice(0, 10) : 'unknown date';
+          const name = c.label ? esc(c.label) : esc(String(c.id).slice(0, 12));
+          return `<li><span>added ${when}</span><code>${name}</code></li>`;
+        })
+        .join('')
+    : '<li class="none">No passkey yet on this worker.</li>';
+  const storage = ready ? '' : '<p class="note">Passkey storage is not set on this worker yet, so only the control key works.</p>';
+  return new Response(`<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex">
+<title>Live App passkeys</title>
+<style>${PAGE_CSS}</style>
+</head>
+<body>
+<main>
+  <h1>Passkeys</h1>
+  <p>Sign in with your fingerprint instead of typing the control key. The key still works, so a lost phone never locks you out.</p>
+  ${storage}
+  <ul id="list">${rows}</ul>
+  <button id="add" type="button"${ready ? '' : ' disabled'}>Add a passkey on this phone</button>
+  <p class="note" id="note" role="status"></p>
+  ${creds.length ? '<button class="danger" id="remove" type="button">Remove every passkey</button>' : ''}
+  <a class="open" href="/">Open the app</a>
+</main>
+<script>
+${PASSKEY_HELPERS_JS}
+${PASSKEY_REGISTER_JS}
+</script>
+</body>
+</html>`, { headers: pageHeaders() });
+}
+
+function esc(value) {
+  return String(value).replace(/[&<>"']/g, (ch) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[ch]));
+}
+
+const PASSKEY_HELPERS_JS = `
+function unb64(value) {
+  var s = String(value).replace(/-/g, '+').replace(/_/g, '/');
+  var pad = s.length % 4 ? '='.repeat(4 - (s.length % 4)) : '';
+  var bin = atob(s + pad);
+  var out = new Uint8Array(bin.length);
+  for (var i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
+  return out;
+}
+function b64(buf) {
+  var bytes = new Uint8Array(buf), s = '';
+  for (var i = 0; i < bytes.length; i++) s += String.fromCharCode(bytes[i]);
+  return btoa(s).replace(/\\+/g, '-').replace(/\\//g, '_').replace(/=+$/, '');
+}
+function postJSON(path, body) {
+  return fetch(path, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body || {}) })
+    .then(function (r) { return r.json().then(function (data) { return { ok: r.ok, data: data }; }); });
+}
+`;
+
+const PASSKEY_LOGIN_JS = `<script>
+${PASSKEY_HELPERS_JS}
+(function () {
+  var btn = document.getElementById('passkey');
+  var note = document.getElementById('note');
+  if (!btn) return;
+  if (!(window.PublicKeyCredential && navigator.credentials && navigator.credentials.get)) {
+    btn.hidden = true;
+    return;
+  }
+  btn.addEventListener('click', function () {
+    btn.disabled = true;
+    note.textContent = 'Waiting for your fingerprint…';
+    postJSON('/passkey/login/options', {}).then(function (r) {
+      if (!r.ok) throw new Error(r.data.error || 'no passkey here yet');
+      var pk = r.data.publicKey;
+      pk.challenge = unb64(pk.challenge);
+      pk.allowCredentials = (pk.allowCredentials || []).map(function (c) {
+        return { type: c.type, id: unb64(c.id) };
+      });
+      return navigator.credentials.get({ publicKey: pk }).then(function (assertion) {
+        var res = assertion.response;
+        return postJSON('/passkey/login/verify', {
+          challengeId: r.data.challengeId,
+          credentialId: b64(assertion.rawId),
+          authenticatorData: b64(res.authenticatorData),
+          clientDataJSON: b64(res.clientDataJSON),
+          signature: b64(res.signature)
+        });
+      });
+    }).then(function (r) {
+      if (!r.ok) throw new Error(r.data.error || 'that did not verify');
+      location.href = '/';
+    }).catch(function (e) {
+      note.textContent = (e && e.message) || 'That did not work. Use the control key.';
+      btn.disabled = false;
+    });
+  });
+})();
+</script>`;
+
+const PASSKEY_REGISTER_JS = `
+(function () {
+  var add = document.getElementById('add');
+  var note = document.getElementById('note');
+  var remove = document.getElementById('remove');
+  if (add) add.addEventListener('click', function () {
+    add.disabled = true;
+    note.textContent = 'Waiting for your fingerprint…';
+    postJSON('/passkey/register/options', {}).then(function (r) {
+      if (!r.ok) throw new Error(r.data.error || 'no options');
+      var pk = r.data.publicKey;
+      pk.challenge = unb64(pk.challenge);
+      pk.user = { id: unb64(pk.user.id), name: pk.user.name, displayName: pk.user.displayName };
+      pk.excludeCredentials = (pk.excludeCredentials || []).map(function (c) {
+        return { type: c.type, id: unb64(c.id) };
+      });
+      return navigator.credentials.create({ publicKey: pk }).then(function (cred) {
+        var res = cred.response;
+        var spki = res.getPublicKey ? res.getPublicKey() : null;
+        if (!spki) throw new Error('this browser did not share the public key');
+        return postJSON('/passkey/register/verify', {
+          challengeId: r.data.challengeId,
+          credentialId: b64(cred.rawId),
+          clientDataJSON: b64(res.clientDataJSON),
+          authenticatorData: b64(res.getAuthenticatorData ? res.getAuthenticatorData() : res.authenticatorData),
+          publicKey: b64(spki),
+          alg: res.getPublicKeyAlgorithm ? res.getPublicKeyAlgorithm() : -7,
+          label: 'phone'
+        });
+      });
+    }).then(function (r) {
+      if (!r.ok) throw new Error(r.data.error || 'that did not verify');
+      note.textContent = 'Passkey added. Opening the app…';
+      location.href = '/';
+    }).catch(function (e) {
+      note.textContent = (e && e.message) || 'That did not work.';
+      add.disabled = false;
+    });
+  });
+  if (remove) remove.addEventListener('click', function () {
+    if (!confirm('Remove every passkey? The control key is the only way in after this.')) return;
+    postJSON('/passkeys/remove', {}).then(function (r) {
+      if (!r.ok) throw new Error(r.data.error || 'that did not work');
+      location.reload();
+    }).catch(function (e) {
+      note.textContent = (e && e.message) || 'That did not work.';
+    });
+  });
+})();
+`;
 
 function source(env) {
   const repo = (env && env.STATE_REPO) || '';
@@ -499,6 +741,7 @@ const PAGE = `<!doctype html>
   var frameEl = document.getElementById('frame');
   var devices = document.getElementById('devices');
   var wanted = null;
+  var deviceAskedAt = 0;
 
   // The device switch. It only asks: the session boots the tablet and moves the
   // stream itself, so the page follows the session rather than guessing.
@@ -608,6 +851,29 @@ const PAGE = `<!doctype html>
     sendText(text).then(function () { typingInput.value = ''; }).catch(function () {});
   });
 
+  // One tap starts the session from here. If the worker cannot ask GitHub (no
+  // token set), this falls back to the workflow page exactly as before, so the
+  // button never dead-ends.
+  start.addEventListener('click', function (e) {
+    e.preventDefault();
+    if (start.dataset.busy) return;
+    start.dataset.busy = '1';
+    var label = start.textContent;
+    start.textContent = 'Starting…';
+    fetch('/start', { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}' })
+      .then(function (r) { return r.json().then(function (d) { return { ok: r.ok, d: d }; }); })
+      .then(function (r) {
+        if (!r.ok) throw new Error((r.d && r.d.error) || 'could not start');
+        showIdle('wait', 'Starting the emulator', 'It boots in about three minutes. This page follows it on its own.', 'Open the run');
+        caption.innerHTML = '<span class="dot wait"></span><span>starting…</span>';
+      })
+      .catch(function () {
+        delete start.dataset.busy;
+        start.textContent = label;
+        if (startUrl) window.open(startUrl, '_blank', 'noopener');
+      });
+  });
+
   function showIdle(kind, heading, body, linkText) {
     if (frame) { frame.remove(); frame = null; frameSrc = ''; }
     idle.style.display = 'flex';
@@ -671,10 +937,15 @@ const PAGE = `<!doctype html>
     var shape = showShape(s);
     var tablet = (s.devices && s.devices.tablet) || 'off';
     if (wanted && wanted === shape.dev) wanted = null;
-    devices.classList.toggle('on', status === 'live' && fresh);
+    devices.classList.add('on');
     paintDevices(wanted || shape.dev, tablet);
 
     if (status === 'live' && s.tunnel && fresh) {
+      // A device picked before the session existed is asked for once it is up.
+      if (wanted && wanted !== shape.dev && Date.now() - deviceAskedAt > 15000) {
+        deviceAskedAt = Date.now();
+        ctl('/ctl/device', { device: wanted }).catch(function () {});
+      }
       liveTunnel = s.tunnel;
       rail.classList.add('on');
       showStream(streamUrl(s));
@@ -752,3 +1023,316 @@ const PAGE = `<!doctype html>
 </script>
 </body>
 </html>`;
+
+// ---------------------------------------------------------------------------
+// Passkeys (WebAuthn). The page is one person's door, so the rules are simple:
+// a credential is added only from an already-unlocked session, and signing in
+// proves possession of the private key that matches the stored public key.
+// Credentials live in Workers KV (binding PASSKEYS); nothing secret is stored,
+// only public keys. The control key stays as the fallback for a lost device.
+// ---------------------------------------------------------------------------
+
+const PASSKEY_CRED = 'cred:';
+const PASSKEY_CHAL = 'chal:';
+const RP_NAME = 'Live App';
+
+function passkeyStore(env) {
+  const kv = env && env.PASSKEYS;
+  return kv && typeof kv.get === 'function' && typeof kv.put === 'function' && typeof kv.list === 'function' ? kv : null;
+}
+
+function json(body, status = 200, extraHeaders) {
+  return new Response(JSON.stringify(body), {
+    status,
+    headers: {
+      'content-type': 'application/json; charset=utf-8',
+      'cache-control': 'no-store',
+      ...(extraHeaders || {}),
+    },
+  });
+}
+
+async function passkeyRoutes(request, ctx) {
+  const p = ctx.url.pathname;
+  const post = request.method === 'POST';
+
+  // The door: these two answer without the key, because they are how the key is
+  // replaced by a fingerprint. They can do nothing but check a signature.
+  if (p === '/passkey/login/options') return post ? passkeyLoginOptions(ctx) : json({ error: 'method not allowed' }, 405);
+  if (p === '/passkey/login/verify') return post ? passkeyLoginVerify(request, ctx) : json({ error: 'method not allowed' }, 405);
+
+  // Everything else needs the control key: adding or removing a passkey is a
+  // change to the door itself.
+  if (!allowed(request, ctx.url, ctx.key)) {
+    return p === '/passkeys' ? unlock(ctx) : json({ error: 'locked' }, 401);
+  }
+
+  if (p === '/passkeys') return passkeysPage(ctx);
+  if (p === '/passkeys/remove') return post ? passkeyRemoveAll(ctx) : json({ error: 'method not allowed' }, 405);
+  if (p === '/passkey/register/options') return post ? passkeyRegisterOptions(ctx) : json({ error: 'method not allowed' }, 405);
+  if (p === '/passkey/register/verify') return post ? passkeyRegisterVerify(request, ctx) : json({ error: 'method not allowed' }, 405);
+  return json({ error: 'not found' }, 404);
+}
+
+async function anyPasskey(ctx) {
+  if (!ctx.kv) return false;
+  try {
+    const page = await ctx.kv.list({ prefix: PASSKEY_CRED, limit: 1 });
+    return !!(page && page.keys && page.keys.length);
+  } catch (e) {
+    return false;
+  }
+}
+
+async function listPasskeys(ctx) {
+  if (!ctx.kv) return [];
+  const out = [];
+  let cursor;
+  do {
+    const page = await ctx.kv.list({ prefix: PASSKEY_CRED, cursor });
+    for (const k of (page && page.keys) || []) {
+      const raw = await ctx.kv.get(k.name);
+      if (!raw) continue;
+      try {
+        out.push({ id: k.name.slice(PASSKEY_CRED.length), ...JSON.parse(raw) });
+      } catch (e) {
+        // A malformed row is skipped rather than taking the page down.
+      }
+    }
+    cursor = page && !page.list_complete ? page.cursor : null;
+  } while (cursor);
+  return out;
+}
+
+async function passkeyRegisterOptions(ctx) {
+  if (!ctx.kv) return json({ error: 'passkey storage is not set on this worker' }, 503);
+  const creds = await listPasskeys(ctx);
+  const { id, challenge } = await putChallenge(ctx, 'register');
+  return json({
+    challengeId: id,
+    publicKey: {
+      challenge,
+      rp: { name: RP_NAME, id: ctx.rpId },
+      user: { id: b64url(new TextEncoder().encode('live-app-owner')), name: 'live-app', displayName: 'Live App' },
+      pubKeyCredParams: [{ type: 'public-key', alg: -7 }, { type: 'public-key', alg: -257 }],
+      timeout: 120000,
+      attestation: 'none',
+      authenticatorSelection: { residentKey: 'preferred', requireResidentKey: false, userVerification: 'preferred' },
+      excludeCredentials: creds.map((c) => ({ type: 'public-key', id: c.id })),
+    },
+  });
+}
+
+async function passkeyRegisterVerify(request, ctx) {
+  if (!ctx.kv) return json({ error: 'passkey storage is not set on this worker' }, 503);
+  const body = await request.json().catch(() => null);
+  if (!body) return json({ error: 'bad request' }, 400);
+  const challenge = await takeChallenge(ctx, String(body.challengeId || ''), 'register');
+  if (!challenge) return json({ error: 'that request expired, try again' }, 400);
+  try {
+    const cd = clientData(body.clientDataJSON);
+    if (cd.type !== 'webauthn.create') throw new Error('wrong client data');
+    if (cd.challenge !== challenge) throw new Error('challenge mismatch');
+    if (cd.origin !== ctx.origin) throw new Error('origin mismatch');
+    const auth = b64urlDecode(body.authenticatorData);
+    await checkAuthData(auth, ctx.rpId, true);
+    const id = String(body.credentialId || '');
+    if (!id) throw new Error('no credential id');
+    const spki = String(body.publicKey || '');
+    if (!spki) throw new Error('no public key');
+    const alg = Number(body.alg || -7);
+    await importVerifyKey(spki, alg); // refuses a key we could not verify with later
+    await ctx.kv.put(
+      PASSKEY_CRED + id,
+      JSON.stringify({ spki, alg, at: Date.now(), label: String(body.label || '').slice(0, 40) })
+    );
+    return json({ ok: true, id });
+  } catch (e) {
+    return json({ error: messageOf(e) }, 400);
+  }
+}
+
+async function passkeyLoginOptions(ctx) {
+  if (!ctx.kv) return json({ error: 'passkey storage is not set on this worker' }, 503);
+  const creds = await listPasskeys(ctx);
+  if (!creds.length) return json({ error: 'no passkey on this worker yet, use the control key' }, 404);
+  const { id, challenge } = await putChallenge(ctx, 'login');
+  return json({
+    challengeId: id,
+    publicKey: {
+      challenge,
+      rpId: ctx.rpId,
+      timeout: 120000,
+      userVerification: 'preferred',
+      allowCredentials: creds.map((c) => ({ type: 'public-key', id: c.id })),
+    },
+  });
+}
+
+async function passkeyLoginVerify(request, ctx) {
+  if (!ctx.kv) return json({ error: 'passkey storage is not set on this worker' }, 503);
+  const body = await request.json().catch(() => null);
+  if (!body) return json({ error: 'bad request' }, 400);
+  const challenge = await takeChallenge(ctx, String(body.challengeId || ''), 'login');
+  if (!challenge) return json({ error: 'that sign-in expired, try again' }, 400);
+  try {
+    const id = String(body.credentialId || '');
+    const raw = id ? await ctx.kv.get(PASSKEY_CRED + id) : null;
+    if (!raw) throw new Error('that passkey is not registered here');
+    const cred = JSON.parse(raw);
+    const cd = clientData(body.clientDataJSON);
+    if (cd.type !== 'webauthn.get') throw new Error('wrong client data');
+    if (cd.challenge !== challenge) throw new Error('challenge mismatch');
+    if (cd.origin !== ctx.origin) throw new Error('origin mismatch');
+    const auth = b64urlDecode(body.authenticatorData);
+    await checkAuthData(auth, ctx.rpId, false);
+    const clientHash = await sha256(b64urlDecode(body.clientDataJSON));
+    const signed = concatBytes(auth, clientHash);
+    const key = await importVerifyKey(cred.spki, cred.alg);
+    // WebAuthn hands over an ECDSA signature as ASN.1 DER; WebCrypto wants the
+    // raw r||s pair. RSA and Ed25519 need no conversion.
+    const sig = Number(cred.alg) === -257 || Number(cred.alg) === -8
+      ? b64urlDecode(body.signature)
+      : derToRaw(b64urlDecode(body.signature));
+    const ok = await crypto.subtle.verify(verifyParams(cred.alg), key, sig, signed);
+    if (!ok) throw new Error('that signature did not verify');
+    // Sign counters are advisory only: a passkey that syncs between devices
+    // always reports zero, so a counter check would lock a real phone out.
+    return json({ ok: true }, 200, { 'set-cookie': cookieHeader(ctx.key, COOKIE_MAX_AGE) });
+  } catch (e) {
+    return json({ error: messageOf(e) }, 401);
+  }
+}
+
+async function passkeyRemoveAll(ctx) {
+  if (!ctx.kv) return json({ error: 'passkey storage is not set on this worker' }, 503);
+  const creds = await listPasskeys(ctx);
+  for (const c of creds) await ctx.kv.delete(PASSKEY_CRED + c.id);
+  return json({ ok: true, removed: creds.length });
+}
+
+async function putChallenge(ctx, kind) {
+  const challenge = randomB64(32);
+  const id = randomB64(16);
+  await ctx.kv.put(PASSKEY_CHAL + id, JSON.stringify({ challenge, kind, at: Date.now() }), { expirationTtl: 300 });
+  return { id, challenge };
+}
+
+async function takeChallenge(ctx, id, kind) {
+  if (!id) return null;
+  const raw = await ctx.kv.get(PASSKEY_CHAL + id);
+  if (!raw) return null;
+  await ctx.kv.delete(PASSKEY_CHAL + id); // one answer per challenge
+  try {
+    const parsed = JSON.parse(raw);
+    if (parsed.kind !== kind) return null;
+    if (Date.now() - Number(parsed.at || 0) > 5 * 60 * 1000) return null;
+    return parsed.challenge;
+  } catch (e) {
+    return null;
+  }
+}
+
+function clientData(encoded) {
+  const text = new TextDecoder().decode(b64urlDecode(encoded));
+  const parsed = JSON.parse(text);
+  return { type: parsed.type, challenge: parsed.challenge, origin: parsed.origin };
+}
+
+async function checkAuthData(auth, rpId, needsAttestedData) {
+  if (!auth || auth.length < 37) throw new Error('authenticator data too short');
+  const want = await sha256(new TextEncoder().encode(rpId));
+  if (!equalBytes(auth.slice(0, 32), want)) throw new Error('that passkey was made for another site');
+  const flags = auth[32];
+  if (!(flags & 0x01)) throw new Error('the device did not confirm someone was there');
+  if (needsAttestedData && !(flags & 0x40)) throw new Error('no credential data in that answer');
+}
+
+function verifyParams(alg) {
+  switch (Number(alg)) {
+    case -257:
+      return { name: 'RSASSA-PKCS1-v1_5' };
+    case -8:
+      return { name: 'Ed25519' };
+    default:
+      return { name: 'ECDSA', hash: 'SHA-256' };
+  }
+}
+
+function importParams(alg) {
+  switch (Number(alg)) {
+    case -257:
+      return { name: 'RSASSA-PKCS1-v1_5', hash: 'SHA-256' };
+    case -8:
+      return { name: 'Ed25519' };
+    default:
+      return { name: 'ECDSA', namedCurve: 'P-256' };
+  }
+}
+
+function importVerifyKey(spki, alg) {
+  return crypto.subtle.importKey('spki', b64urlDecode(spki), importParams(alg), false, ['verify']);
+}
+
+function messageOf(e) {
+  return String((e && e.message) || e || 'that did not work');
+}
+
+function b64url(bytes) {
+  const view = new Uint8Array(bytes);
+  let s = '';
+  for (let i = 0; i < view.length; i++) s += String.fromCharCode(view[i]);
+  return btoa(s).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+}
+
+function b64urlDecode(value) {
+  const s = String(value || '').replace(/-/g, '+').replace(/_/g, '/');
+  const padded = s.length % 4 ? s + '='.repeat(4 - (s.length % 4)) : s;
+  const bin = atob(padded);
+  const out = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
+  return out;
+}
+
+function randomB64(size = 32) {
+  const bytes = new Uint8Array(size);
+  crypto.getRandomValues(bytes);
+  return b64url(bytes);
+}
+
+async function sha256(bytes) {
+  return new Uint8Array(await crypto.subtle.digest('SHA-256', bytes));
+}
+
+function concatBytes(a, b) {
+  const out = new Uint8Array(a.length + b.length);
+  out.set(a, 0);
+  out.set(b, a.length);
+  return out;
+}
+
+function equalBytes(a, b) {
+  if (!a || !b || a.length !== b.length) return false;
+  let diff = 0;
+  for (let i = 0; i < a.length; i++) diff |= a[i] ^ b[i];
+  return diff === 0;
+}
+
+// WebAuthn ECDSA signatures are ASN.1 DER (SEQUENCE of two INTEGERs); WebCrypto
+// verifies the raw r||s form. Anything that is not DER is passed through as it is.
+function derToRaw(sig, size = 32) {
+  if (!sig || sig.length < 8 || sig[0] !== 0x30) return sig;
+  let offset = 2;
+  if (sig[1] & 0x80) offset = 2 + (sig[1] & 0x7f);
+  const out = new Uint8Array(size * 2);
+  for (let i = 0; i < 2; i++) {
+    if (sig[offset] !== 0x02) return sig;
+    const len = sig[offset + 1];
+    const start = offset + 2;
+    let part = sig.slice(start, start + len);
+    while (part.length > size && part[0] === 0) part = part.slice(1);
+    out.set(part, i === 0 ? size - part.length : size * 2 - part.length);
+    offset = start + len;
+  }
+  return out;
+}

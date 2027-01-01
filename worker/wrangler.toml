@@ -5,6 +5,11 @@ name = "live-app"
 main = "live-app.js"
 compatibility_date = "2025-09-01"
 
+# Passkeys live in a KV namespace bound as PASSKEYS. Its id is written in by the
+# Release workflow at deploy time (the namespace is created once, by name), so no
+# account id is kept in this file. Without the binding the page still opens with
+# the control key; only passkey sign-in is off.
+
 [vars]
 STATE_REPO = "abdullah4xx/live-app"
 STATE_BRANCH = "live-session"
