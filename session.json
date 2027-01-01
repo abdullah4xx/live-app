@@ -13,9 +13,9 @@
     "tablet": "off"
   },
   "started_at": "2027-01-01T09:32:05Z",
-  "heartbeat": "2027-01-01T09:36:37Z",
+  "heartbeat": "2027-01-01T09:37:40Z",
   "expires_at": "2027-01-01T09:38:05Z",
-  "remaining_s": 88,
+  "remaining_s": 26,
   "build": "adb0cee",
   "tunnel": "https://runs-states-previously-insulin.trycloudflare.com",
   "note": "",
