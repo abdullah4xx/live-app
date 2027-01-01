@@ -335,16 +335,8 @@ sync_device() { # $1 = serial
 prepare_device "$UDID"
 say "system bars set, app relaunched"
 
-# Save a quickboot snapshot of the prepared device, so the next session starts from
-# a phone that is already booted with the app on it instead of cold-booting Android.
-# Only when there is none yet: the emulator keeps the one it loaded, and the AVD is
-# restored from the cache as it was, so re-saving would only freeze the screen for
-# nothing. Best effort, in the background, and it can never fail the session.
-if ! adb -s "$UDID" emu avd snapshot list 2>/dev/null | grep -q 'default_boot'; then
-    ( adb -s "$UDID" emu avd snapshot save default_boot >"$OUT/snapshot.log" 2>&1 \
-        && say "quickboot snapshot saved" \
-        || say "quickboot snapshot not saved" ) &
-fi
+say "system bars set, app relaunched"
+
 screen_of "$UDID" || true
 write_device_state
 
