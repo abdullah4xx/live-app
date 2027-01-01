@@ -245,9 +245,10 @@ fetch_apk() { # $1 = destination
 
 apksigner_bin() {
     command -v apksigner 2>/dev/null && return 0
-    local found
-    found=$(find "${ANDROID_HOME:-/usr/local/lib/android/sdk}" -name apksigner -type f 2>/dev/null | head -n 1)
-    [ -n "$found" ] && echo "$found"
+    # The newest build-tools apksigner, not a recursive find over the whole SDK:
+    # that find cost 60 seconds inside every session, on top of the copy the
+    # workflow used to do.
+    ls -d "${ANDROID_HOME:-/usr/local/lib/android/sdk}"/build-tools/*/apksigner 2>/dev/null | sort -V | tail -n 1
 }
 
 signer_of() { # SHA-256 of the certificate that signed this APK
