@@ -12,12 +12,12 @@
     "phone": "ready",
     "tablet": "off"
   },
-  "started_at": "2027-01-01T09:24:33Z",
-  "heartbeat": "2027-01-01T09:30:44Z",
-  "expires_at": "2027-01-01T09:30:33Z",
+  "started_at": "",
+  "heartbeat": "2027-01-01T09:30:49Z",
+  "expires_at": "2027-01-01T09:30:49Z",
   "remaining_s": 0,
-  "build": "2dfe7ac",
-  "tunnel": "https://marketing-computational-sie-delivery.trycloudflare.com",
-  "note": "the session ended",
+  "build": "",
+  "tunnel": "",
+  "note": "the run finished",
   "start_url": "https://github.com/abdullah4xx/live-app/actions/workflows/session.yml"
 }
