@@ -1,5 +1,5 @@
 {
-  "status": "live",
+  "status": "ended",
   "app_name": "GlassTodo",
   "app_package": "com.abdullah.glasstodo",
   "udid": "emulator-5556",
@@ -12,12 +12,12 @@
     "phone": "ready",
     "tablet": "ready"
   },
-  "started_at": "2027-01-01T09:03:21Z",
-  "heartbeat": "2027-01-01T09:07:54Z",
-  "expires_at": "2027-01-01T10:03:21Z",
-  "remaining_s": 3327,
-  "build": "201e55c",
-  "tunnel": "https://magical-dependent-stomach-biography.trycloudflare.com",
-  "note": "booting the tablet",
+  "started_at": "",
+  "heartbeat": "2027-01-01T09:08:03Z",
+  "expires_at": "2027-01-01T09:08:03Z",
+  "remaining_s": 0,
+  "build": "",
+  "tunnel": "",
+  "note": "the run finished",
   "start_url": "https://github.com/abdullah4xx/live-app/actions/workflows/session.yml"
 }
