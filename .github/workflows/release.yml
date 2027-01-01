@@ -92,33 +92,6 @@ jobs:
         if: steps.ver.outputs.skip != 'true'
         run: node scripts/test-gate.mjs
 
-      - name: Passkey storage
-        if: steps.ver.outputs.skip != 'true'
-        working-directory: worker
-        # Passkeys are public keys, and they live in one KV namespace. It is found
-        # by name or created once, and its id is written into wrangler.toml here so
-        # the repo never has to carry an account-specific id. Without this binding
-        # the worker still serves the page and the control key; only the passkey
-        # buttons turn off, which is the safe way to fail.
-        run: |
-          set -euo pipefail
-          LIST=$(npx --yes wrangler@4 kv namespace list 2>/dev/null || true)
-          NS=$(printf '%s' "$LIST" | jq -r 'if type == "array" then .[] else (.result // [])[] end | select(.title == "live-app-passkeys") | .id' 2>/dev/null | head -n 1 || true)
-          if [ -z "$NS" ]; then
-            OUT=$(npx --yes wrangler@4 kv namespace create live-app-passkeys --binding PASSKEYS --update-config 2>&1 || true)
-            echo "$OUT"
-            NS=$(printf '%s' "$OUT" | grep -oE '[0-9a-f]{32}' | head -n 1 || true)
-          fi
-          if [ -z "$NS" ]; then
-            echo "::error::could not find or create the passkey KV namespace"
-            exit 1
-          fi
-          echo "passkey namespace: $NS"
-          if ! grep -q 'binding = "PASSKEYS"' wrangler.toml; then
-            printf '\n[[kv_namespaces]]\nbinding = "PASSKEYS"\nid = "%s"\n' "$NS" >> wrangler.toml
-          fi
-          tail -6 wrangler.toml
-
       - name: Put the control key on the worker
         if: steps.ver.outputs.skip != 'true'
         working-directory: worker

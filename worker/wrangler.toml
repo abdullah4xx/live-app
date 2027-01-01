@@ -5,10 +5,10 @@ name = "live-app"
 main = "live-app.js"
 compatibility_date = "2025-09-01"
 
-# Passkeys live in a KV namespace bound as PASSKEYS. Its id is written in by the
-# Release workflow at deploy time (the namespace is created once, by name), so no
-# account id is kept in this file. Without the binding the page still opens with
-# the control key; only passkey sign-in is off.
+# Passkeys are public keys, kept in passkeys.json in this repository and written
+# through the GitHub API with the worker's START_TOKEN. If a KV namespace is ever
+# bound as PASSKEYS, the worker uses that instead. With neither, the page still
+# opens with the control key; only passkey sign-in is off.
 
 [vars]
 STATE_REPO = "abdullah4xx/live-app"

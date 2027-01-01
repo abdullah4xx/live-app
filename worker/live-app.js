@@ -1036,9 +1036,98 @@ const PASSKEY_CRED = 'cred:';
 const PASSKEY_CHAL = 'chal:';
 const RP_NAME = 'Live App';
 
+// Where passkeys live. A KV namespace bound as PASSKEYS wins when one exists (the
+// tests use a stand-in); otherwise the credentials sit in one small JSON file in
+// this repository, written through the GitHub API with the same token that starts
+// sessions. The file holds public keys only, and its commit says [skip release]
+// so it can never trigger a deploy.
 function passkeyStore(env) {
   const kv = env && env.PASSKEYS;
-  return kv && typeof kv.get === 'function' && typeof kv.put === 'function' && typeof kv.list === 'function' ? kv : null;
+  if (kv && typeof kv.get === 'function' && typeof kv.put === 'function' && typeof kv.list === 'function') {
+    return { kind: 'kv', kv };
+  }
+  const token = (env && env.START_TOKEN) || '';
+  const repo = (env && env.STATE_REPO) || '';
+  if (token && repo) return { kind: 'github', token, repo, branch: (env && env.PASSKEY_BRANCH) || 'main' };
+  return null;
+}
+
+function ghHeaders(store) {
+  return {
+    authorization: `Bearer ${store.token}`,
+    accept: 'application/vnd.github+json',
+    'user-agent': 'live-app-worker',
+    'x-github-api-version': '2022-11-28',
+  };
+}
+
+async function ghRead(store) {
+  const res = await fetch(`https://api.github.com/repos/${store.repo}/contents/passkeys.json?ref=${store.branch}`, { headers: ghHeaders(store) });
+  if (res.status === 404) return { entries: {}, sha: null };
+  if (!res.ok) throw new Error(`passkey store read ${res.status}`);
+  const body = await res.json();
+  const text = new TextDecoder().decode(b64urlDecode(String(body.content || '').replace(/\s+/g, '')));
+  return { entries: text ? JSON.parse(text) : {}, sha: body.sha };
+}
+
+async function ghWrite(store, entries, sha) {
+  const bytes = new TextEncoder().encode(JSON.stringify(entries));
+  let bin = '';
+  for (let i = 0; i < bytes.length; i++) bin += String.fromCharCode(bytes[i]);
+  const res = await fetch(`https://api.github.com/repos/${store.repo}/contents/passkeys.json`, {
+    method: 'PUT',
+    headers: { ...ghHeaders(store), 'content-type': 'application/json' },
+    body: JSON.stringify({
+      message: 'passkeys: update [skip release]',
+      content: btoa(bin),
+      branch: store.branch,
+      ...(sha ? { sha } : {}),
+    }),
+  });
+  if (!res.ok) throw new Error(`passkey store write ${res.status}`);
+}
+
+// One small adapter so the rest of this file does not care where the rows live.
+async function storeGet(store, name) {
+  if (store.kind === 'kv') return store.kv.get(name);
+  const { entries } = await ghRead(store);
+  return entries[name] || null;
+}
+
+async function storeList(store, prefix) {
+  if (store.kind === 'kv') {
+    const page = await store.kv.list({ prefix });
+    return ((page && page.keys) || []).map((k) => k.name);
+  }
+  const { entries } = await ghRead(store);
+  return Object.keys(entries).filter((n) => n.startsWith(prefix));
+}
+
+async function storePut(store, name, value) {
+  if (store.kind === 'kv') return store.kv.put(name, value);
+  for (let attempt = 0; attempt < 2; attempt++) {
+    const { entries, sha } = await ghRead(store);
+    entries[name] = value;
+    try {
+      return await ghWrite(store, entries, sha);
+    } catch (e) {
+      if (attempt === 1) throw e;
+    }
+  }
+}
+
+async function storeDelete(store, name) {
+  if (store.kind === 'kv') return store.kv.delete(name);
+  for (let attempt = 0; attempt < 2; attempt++) {
+    const { entries, sha } = await ghRead(store);
+    if (!(name in entries)) return null;
+    delete entries[name];
+    try {
+      return await ghWrite(store, entries, sha);
+    } catch (e) {
+      if (attempt === 1) throw e;
+    }
+  }
 }
 
 function json(body, status = 200, extraHeaders) {
@@ -1077,8 +1166,8 @@ async function passkeyRoutes(request, ctx) {
 async function anyPasskey(ctx) {
   if (!ctx.kv) return false;
   try {
-    const page = await ctx.kv.list({ prefix: PASSKEY_CRED, limit: 1 });
-    return !!(page && page.keys && page.keys.length);
+    const names = await storeList(ctx.kv, PASSKEY_CRED);
+    return names.length > 0;
   } catch (e) {
     return false;
   }
@@ -1087,20 +1176,16 @@ async function anyPasskey(ctx) {
 async function listPasskeys(ctx) {
   if (!ctx.kv) return [];
   const out = [];
-  let cursor;
-  do {
-    const page = await ctx.kv.list({ prefix: PASSKEY_CRED, cursor });
-    for (const k of (page && page.keys) || []) {
-      const raw = await ctx.kv.get(k.name);
-      if (!raw) continue;
-      try {
-        out.push({ id: k.name.slice(PASSKEY_CRED.length), ...JSON.parse(raw) });
-      } catch (e) {
-        // A malformed row is skipped rather than taking the page down.
-      }
+  const names = await storeList(ctx.kv, PASSKEY_CRED);
+  for (const name of names) {
+    const raw = await storeGet(ctx.kv, name);
+    if (!raw) continue;
+    try {
+      out.push({ id: name.slice(PASSKEY_CRED.length), ...JSON.parse(raw) });
+    } catch (e) {
+      // A malformed row is skipped rather than taking the page down.
     }
-    cursor = page && !page.list_complete ? page.cursor : null;
-  } while (cursor);
+  }
   return out;
 }
 
@@ -1142,7 +1227,8 @@ async function passkeyRegisterVerify(request, ctx) {
     if (!spki) throw new Error('no public key');
     const alg = Number(body.alg || -7);
     await importVerifyKey(spki, alg); // refuses a key we could not verify with later
-    await ctx.kv.put(
+    await storePut(
+      ctx.kv,
       PASSKEY_CRED + id,
       JSON.stringify({ spki, alg, at: Date.now(), label: String(body.label || '').slice(0, 40) })
     );
@@ -1177,7 +1263,7 @@ async function passkeyLoginVerify(request, ctx) {
   if (!challenge) return json({ error: 'that sign-in expired, try again' }, 400);
   try {
     const id = String(body.credentialId || '');
-    const raw = id ? await ctx.kv.get(PASSKEY_CRED + id) : null;
+    const raw = id ? await storeGet(ctx.kv, PASSKEY_CRED + id) : null;
     if (!raw) throw new Error('that passkey is not registered here');
     const cred = JSON.parse(raw);
     const cd = clientData(body.clientDataJSON);
@@ -1207,22 +1293,22 @@ async function passkeyLoginVerify(request, ctx) {
 async function passkeyRemoveAll(ctx) {
   if (!ctx.kv) return json({ error: 'passkey storage is not set on this worker' }, 503);
   const creds = await listPasskeys(ctx);
-  for (const c of creds) await ctx.kv.delete(PASSKEY_CRED + c.id);
+  for (const c of creds) await storeDelete(ctx.kv, PASSKEY_CRED + c.id);
   return json({ ok: true, removed: creds.length });
 }
 
 async function putChallenge(ctx, kind) {
   const challenge = randomB64(32);
   const id = randomB64(16);
-  await ctx.kv.put(PASSKEY_CHAL + id, JSON.stringify({ challenge, kind, at: Date.now() }), { expirationTtl: 300 });
+  await storePut(ctx.kv, PASSKEY_CHAL + id, JSON.stringify({ challenge, kind, at: Date.now() }));
   return { id, challenge };
 }
 
 async function takeChallenge(ctx, id, kind) {
   if (!id) return null;
-  const raw = await ctx.kv.get(PASSKEY_CHAL + id);
+  const raw = await storeGet(ctx.kv, PASSKEY_CHAL + id);
   if (!raw) return null;
-  await ctx.kv.delete(PASSKEY_CHAL + id); // one answer per challenge
+  await storeDelete(ctx.kv, PASSKEY_CHAL + id); // one answer per challenge
   try {
     const parsed = JSON.parse(raw);
     if (parsed.kind !== kind) return null;
