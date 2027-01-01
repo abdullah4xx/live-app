@@ -110,8 +110,18 @@ jobs:
         run: |
           set -euo pipefail
           APK="$RUNNER_TEMP/live/app.apk"
-          APKSIGNER=$(command -v apksigner || find "${ANDROID_HOME:-/usr/local/lib/android/sdk}" -name apksigner -type f 2>/dev/null | head -n 1)
-          "$APKSIGNER" verify --print-certs "$APK" | tee "$RUNNER_TEMP/live/certs.txt"
+          # The runner already has build-tools; asking the whole SDK with `find`
+          # cost about 50 seconds of every start on its own. This is milliseconds.
+          APKSIGNER=$(command -v apksigner || true)
+          if [ -z "$APKSIGNER" ]; then
+            APKSIGNER=$(ls -d "${ANDROID_HOME:-/usr/local/lib/android/sdk}"/build-tools/*/apksigner 2>/dev/null | sort -V | tail -n 1 || true)
+          fi
+          if [ -z "$APKSIGNER" ] || [ ! -x "$APKSIGNER" ]; then
+            echo "::error::no apksigner on this runner"
+            exit 1
+          fi
+          echo "apksigner: $APKSIGNER"
+          time "$APKSIGNER" verify --print-certs "$APK" | tee "$RUNNER_TEMP/live/certs.txt"
           grep -qi 'SHA-256 digest' "$RUNNER_TEMP/live/certs.txt" || {
             echo "::error::that APK is not signed; refusing to run a session with it"
             exit 1
