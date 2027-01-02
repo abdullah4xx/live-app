@@ -13,9 +13,9 @@
     "tablet": "off"
   },
   "started_at": "2027-01-02T16:16:23Z",
-  "heartbeat": "2027-01-02T16:19:54Z",
+  "heartbeat": "2027-01-02T16:20:58Z",
   "expires_at": "2027-01-02T17:16:23Z",
-  "remaining_s": 3389,
+  "remaining_s": 3326,
   "build": "adb0cee",
   "tunnel": "https://empire-persistent-process-cove.trycloudflare.com",
   "note": "",
